@@ -314,14 +314,6 @@ fn centered(values: [u8; 8]) -> i16x8 {
     i16x8::from_u8x16_low(cast(values)) - i16x8::splat(128)
 }
 
-/// The left and the right half of a row in a block, where each color counts for two pixels.
-fn double(tint: Tint) -> [Tint; 2] {
-    [
-        tint.map(|tint| tint.interleave_low(tint)),
-        tint.map(|tint| tint.interleave_high(tint)),
-    ]
-}
-
 fn show(light: [u8; SIDE], [left, right]: &[Tint; 2], pixels: &mut [u8]) {
     let light = u8x16::from_array(light);
     let [first, second] =
@@ -399,12 +391,22 @@ fn draw_block(
     let count = SIDE.min(width - left);
     let [light, colors @ ..] = shape.planes;
     for y in (top..(top + SIDE).min(height)).step_by(2) {
-        let averages = colors.map(|plane| {
-            let from = plane.offset + y / 2 * plane.stride + left / 2 * shape.step;
+        let average = |plane: Plane, y: usize| {
+            let from = plane.offset + y * plane.stride + left / 2 * shape.step;
             centered(take(data, from, count / 2, shape.step))
-        });
+        };
+        let averages = colors.map(|plane| average(plane, y / 2));
         let tints = match details {
-            None => [double(tint(averages)); 2],
+            None => {
+                let last = (top + SIDE).min(height) / 2 - 1;
+                let others = [(y / 2).max(top / 2 + 1) - 1, (y / 2 + 1).min(last)];
+                others.map(|other| {
+                    let [u, v]: [_; 2] = std::array::from_fn(|i| {
+                        blend(averages[i], average(colors[i], other), count / 2)
+                    });
+                    [tint([u[0], v[0]]), tint([u[1], v[1]])]
+                })
+            }
             Some(Video { data, shape, .. }) => {
                 let [places, diagonals @ ..] = shape.planes;
                 let part = |from, step| centered(take(data, from, count / 2, step));
@@ -432,6 +434,22 @@ fn draw_block(
             show(light, tint, &mut pixels[to..][..count * 4]);
         }
     }
+}
+
+/// The left and the right half of a row of colors, where four pixels share one, blended with those next
+/// to them in the same block. `far` is the row above or below, and `count` is how many there are.
+/// The page does the same on the GPU.
+fn blend(near: i16x8, far: i16x8, count: usize) -> [i16x8; 2] {
+    let mixed = near * i16x8::splat(3) + far;
+    let values = mixed.to_array();
+    let last = count - 1;
+    let [left, right]: [i16x8; 2] = [
+        std::array::from_fn(|i: usize| values[i.saturating_sub(1)]).into(),
+        std::array::from_fn(|i: usize| values[(i + 1).min(last)]).into(),
+    ];
+    let own = mixed * i16x8::splat(3) + i16x8::splat(8);
+    let (even, odd): (i16x8, i16x8) = ((own + left) >> 4, (own + right) >> 4);
+    [even.interleave_low(odd), even.interleave_high(odd)]
 }
 
 /// The opposite of how the server splits colors, in the two rows that share these.
@@ -524,8 +542,27 @@ mod tests {
                 let half = if is_full { 1 } else { 2 };
                 let [u, v] = [0, 1].map(|which| {
                     let average = value(&video, 1 + which, x / half, y / half);
-                    if !has_details || (x / 16 == 1 && y < 16) {
+                    if is_full {
                         return average - 128.0;
+                    }
+                    if !has_details || (x / 16 == 1 && y < 16) {
+                        let near_and_far = |at: usize, size: usize| {
+                            let near = at / 2;
+                            let first = near / 8 * 8;
+                            let far = if at.is_multiple_of(2) {
+                                near.max(first + 1) - 1
+                            } else {
+                                (near + 1).min((first + 8).min(size / 2) - 1)
+                            };
+                            [(near, 3.0), (far, 1.0)]
+                        };
+                        let mut sum = 8.0;
+                        for (y, part) in near_and_far(y, HEIGHT) {
+                            for (x, other) in near_and_far(x, WIDTH) {
+                                sum += part * other * value(&video, 1 + which, x, y);
+                            }
+                        }
+                        return (sum / 16.0).floor() - 128.0;
                     }
                     let [across, down] = [x, y].map(|at| if at % 2 == 0 { 1.0 } else { -1.0 });
                     let place = x / 2 + which * WIDTH / 2;

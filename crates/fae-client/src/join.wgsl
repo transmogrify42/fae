@@ -32,6 +32,24 @@ fn red_value(plane: texture_2d<f32>, at: vec2u, is_pair: u32) -> f32 {
     return round(select(both.r, both.g, is_pair != 0u) * 255.0);
 }
 
+// Blue and red where four pixels share them, blended with those next to them in the same row of
+// blocks. A repeated value makes steps of two pixels.
+fn blended(at: vec2u) -> vec2f {
+    let near = vec2i(at / 2u);
+    let last = vec2i(textureDimensions(blue)) - 1;
+    let first = vec2i(0, near.y / 8 * 8);
+    let far = clamp(near + 2 * vec2i(at & vec2u(1u)) - 1, first, vec2i(last.x, min(first.y + 7, last.y)));
+    let sum = 9.0 * pair_at(near.x, near.y) + 3.0 * pair_at(far.x, near.y)
+        + 3.0 * pair_at(near.x, far.y) + pair_at(far.x, far.y);
+    // Without a GPU, it is a whole number too.
+    return floor((sum + 8.0) / 16.0);
+}
+
+fn pair_at(x: i32, y: i32) -> vec2f {
+    let place = vec2u(vec2i(x, y));
+    return vec2f(value(blue, place), red_value(red, place, pairs.x));
+}
+
 @fragment
 fn color(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let at = vec2u(position.xy);
@@ -41,9 +59,11 @@ fn color(@builtin(position) position: vec4f) -> @location(0) vec4f {
     }
     let size = textureDimensions(luma);
     let pair = at / 2u;
-    let place = select(pair, at, all(textureDimensions(blue) == size));
-    var uv = vec2f(value(blue, place), red_value(red, place, pairs.x));
-    if all(textureDimensions(places) == size) && textureLoad(coarse, at / 16u, 0).r == 0u {
+    var uv: vec2f;
+    if all(textureDimensions(blue) == size) {
+        uv = pair_at(i32(at.x), i32(at.y));
+    } else if all(textureDimensions(places) == size) && textureLoad(coarse, at / 16u, 0).r == 0u {
+        uv = pair_at(i32(pair.x), i32(pair.y));
         let half = size / 2u;
         let right = pair + vec2u(half.x, 0u);
         let below = vec2u(0u, half.y);
@@ -53,6 +73,8 @@ fn color(@builtin(position) position: vec4f) -> @location(0) vec4f {
         let side = 1.0 - 2.0 * vec2f(at & vec2u(1u));
         uv += side.x * across + side.y * down + side.x * side.y * diagonal;
         uv = clamp(uv, vec2f(), vec2f(255.0));
+    } else {
+        uv = blended(at);
     }
     // From BT.709 with limited range to red, green and blue.
     let y = (value(luma, at) - 16.0) / 219.0;

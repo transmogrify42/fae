@@ -9,7 +9,7 @@ use crate::kept;
 use crate::sound::Lane;
 use crate::wake::Sleeper;
 use egui::ColorImage;
-use fae_protocol::color::{Channel, Plane, chosen, merge, soften};
+use fae_protocol::color::{Channel, Plane, blend, chosen, merge, soften};
 use fae_protocol::link::Place;
 use fae_protocol::{
     App, Caller, Code, Cursor, Direct, Fit, Format, MayCall, Monitor, Person, Picture, Quality,
@@ -224,19 +224,23 @@ impl Joiner<'_> {
     }
 
     /// Like `rows`, but only from the first video.
-    pub fn average_rows(&self, rows: Range<usize>) -> Joined<'_> {
+    pub fn average_rows(&mut self, rows: Range<usize>) -> Joined<'_> {
         let average = self.average;
-        let shift = usize::from(!average.full_color);
-        let colors = rows.start >> shift..rows.end >> shift;
-        let shown = |index: usize, rows: Range<usize>| {
-            let stride = average.strides[index];
-            &average.data[index][rows.start * stride..rows.end * stride]
-        };
-        let planes = [shown(0, rows), shown(1, colors.clone()), shown(2, colors)];
-        (planes, average.strides)
+        if average.full_color {
+            let planes = [0, 1, 2].map(|index| {
+                let stride = average.strides[index];
+                &average.data[index][rows.start * stride..rows.end * stride]
+            });
+            return (planes, average.strides);
+        }
+        for (full, index) in self.colors.iter_mut().zip([1, 2]) {
+            blend(full, average.plane(index), rows.clone(), average.size);
+        }
+        self.colored(rows)
     }
 
-    /// `top` must be where a row of blocks starts, and the number of rows even.
+    /// Each pixel has its own color. `top` must be where a row of blocks starts, and the number of
+    /// rows even.
     pub fn rows(&mut self, rows: Range<usize>) -> Joined<'_> {
         let average = self.average;
         let Some(details) = self.details else {
@@ -248,13 +252,17 @@ impl Joiner<'_> {
             let average = average.plane(index);
             full.resize(rows.len() * size.0, 0);
             merge(full, channel, average, details, rows.start, size);
-            soften(full, average, &self.coarse, rows.start, size.0);
+            soften(full, average, &self.coarse, rows.start, size);
         }
+        self.colored(rows)
+    }
+
+    /// These rows with the colors that were made for them.
+    fn colored(&self, rows: Range<usize>) -> Joined<'_> {
+        let (width, stride) = (self.average.size.0, self.average.strides[0]);
+        let light = &self.average.data[0][rows.start * stride..rows.end * stride];
         let [blue, red] = &self.colors;
-        (
-            [self.average_rows(rows).0[0], blue, red],
-            [average.strides[0], size.0, size.0],
-        )
+        ([light, blue, red], [stride, width, width])
     }
 }
 

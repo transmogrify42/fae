@@ -61,6 +61,22 @@ float value(sampler2D plane, ivec2 at, int channel) {
   return round(texelFetch(plane, at, 0)[channel] * 255.0);
 }
 
+vec2 pairAt(int x, int y) {
+  return vec2(value(blue, ivec2(x, y), 0), value(red, ivec2(x, y), isShared.x ? 1 : 0));
+}
+
+// U and V where four pixels share them, blended with those next to them in the same block. A
+// repeated value makes steps of two pixels.
+vec2 blended(ivec2 at) {
+  ivec2 near = at / 2;
+  ivec2 first = near / 8 * 8;
+  ivec2 far = clamp(near + 2 * (at & 1) - 1, first, min(first + 7, size / 2 - 1));
+  vec2 sum = 9.0 * pairAt(near.x, near.y) + 3.0 * pairAt(far.x, near.y)
+    + 3.0 * pairAt(near.x, far.y) + pairAt(far.x, far.y);
+  // Without a GPU, it is a whole number too.
+  return floor((sum + 8.0) / 16.0);
+}
+
 void main() {
   ivec2 at = ivec2(gl_FragCoord.x, float(size.y) - gl_FragCoord.y);
   uint block = texelFetch(blocks, at / ${16}, 0).r;
@@ -69,9 +85,11 @@ void main() {
     return;
   }
   ivec2 pair = at / 2;
-  ivec2 place = isFull ? at : pair;
-  vec2 uv = vec2(value(blue, place, 0), value(red, place, isShared.x ? 1 : 0));
-  if (hasDetails && (block & 1u) == 0u) {
+  vec2 uv;
+  if (isFull) {
+    uv = pairAt(at.x, at.y);
+  } else if (hasDetails && (block & 1u) == 0u) {
+    uv = pairAt(pair.x, pair.y);
     ivec2 middle = size / 2;
     ivec2 right = pair + ivec2(middle.x, 0), below = ivec2(0, middle.y);
     vec2 across = vec2(value(places, pair, 0), value(places, right, 0)) - 128.0;
@@ -82,6 +100,8 @@ void main() {
     ) - 128.0;
     vec2 side = vec2(1 - 2 * (at & 1));
     uv = clamp(uv + side.x * across + side.y * down + side.x * side.y * diagonal, 0.0, 255.0);
+  } else {
+    uv = blended(at);
   }
   // From BT.709 with limited range to red, green and blue.
   float y = (value(luma, at, 0) - 16.0) / 219.0;

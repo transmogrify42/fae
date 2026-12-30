@@ -2,10 +2,7 @@
 
 use crate::exact::{Block, SIDE};
 use crate::session::Frame;
-use yuv::{
-    YuvError, YuvPlanarImage, YuvRange, YuvStandardMatrix, yuv420_to_bgra, yuv420_to_rgba,
-    yuv444_to_bgra, yuv444_to_rgba,
-};
+use yuv::{YuvError, YuvPlanarImage, YuvRange, YuvStandardMatrix, yuv444_to_bgra, yuv444_to_rgba};
 
 type Convert = fn(
     &YuvPlanarImage<'_, u8>,
@@ -30,10 +27,10 @@ pub fn draw(
     there: &mut Vec<u64>,
     show: &mut Show,
 ) -> Option<()> {
-    let [with_average, with_all]: [Convert; 2] = if is_blue_first {
-        [yuv420_to_bgra, yuv444_to_bgra]
+    let convert: Convert = if is_blue_first {
+        yuv444_to_bgra
     } else {
-        [yuv420_to_rgba, yuv444_to_rgba]
+        yuv444_to_rgba
     };
     let (range, matrix) = (YuvRange::Limited, YuvStandardMatrix::Bt709);
     let mut joiner = frame.join()?;
@@ -58,17 +55,10 @@ pub fn draw(
         // Most of what moves has no more colors than that, and it takes far less time.
         let is_simple = !frame.average.has_full_color()
             && from_video.all(|column| joiner.is_coarse(index, column));
-        let (convert, (planes, strides)) = if is_simple {
-            (with_average, joiner.average_rows(rows))
+        let (planes, strides) = if is_simple {
+            joiner.average_rows(rows)
         } else {
-            (
-                if frame.has_full_color() {
-                    with_all
-                } else {
-                    with_average
-                },
-                joiner.rows(rows),
-            )
+            joiner.rows(rows)
         };
         let [y_plane, u_plane, v_plane] = planes;
         let [y_stride, u_stride, v_stride] = strides.map(|stride| stride as u32);

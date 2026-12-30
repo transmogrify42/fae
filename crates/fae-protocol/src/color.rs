@@ -2,6 +2,8 @@
 //! it across two videos. The schema describes the second one under `Picture.color`, and what
 //! `count` writes under `Picture.coarse`.
 
+use std::ops::Range;
+
 /// One of the three parts of a picture: Y, U or V.
 #[derive(Debug, Clone, Copy)]
 pub struct Plane<'a> {
@@ -127,21 +129,63 @@ pub fn chosen(counts: &[u8], blocks: usize) -> impl Iterator<Item = bool> {
     chosen.chain(std::iter::repeat(false)).take(blocks)
 }
 
-/// Replaces the color of the blocks that are `coarse` with one for every four pixels, in the rows
-/// from `top` that fit into `full`. `top` must be where a row of blocks starts.
-pub fn soften(full: &mut [u8], average: Plane, coarse: &[bool], top: usize, width: usize) {
+/// Replaces the color of the blocks that are `coarse` with what four pixels share, in the rows from
+/// `top` that fit into `full`. `top` must be where a row of blocks starts, and `size` is the picture's.
+pub fn soften(full: &mut [u8], average: Plane, coarse: &[bool], top: usize, size: (usize, usize)) {
+    let width = size.0;
     let across = width.div_ceil(16);
+    let mut blended = Vec::new();
     let rows = full.chunks_mut(width * 16);
     for (row, (full, coarse)) in rows.zip(coarse.chunks(across).skip(top / 16)).enumerate() {
-        for (left, _) in (0..).step_by(16).zip(coarse).filter(|(_, coarse)| **coarse) {
-            let columns = left..(left + 16).min(width);
-            for (y, line) in full.chunks_exact_mut(width).enumerate() {
-                let colors = average.row((top + row * 16 + y) / 2, left / 2, columns.len() / 2);
-                let pairs = line[columns.clone()].as_chunks_mut::<2>().0.iter_mut();
-                for (pair, color) in pairs.zip(colors) {
-                    *pair = [*color; 2];
-                }
+        if !coarse.contains(&true) {
+            continue;
+        }
+        let top = top + row * 16;
+        blend(&mut blended, average, top..top + full.len() / width, size);
+        let lines = full
+            .chunks_exact_mut(width)
+            .zip(blended.chunks_exact(width));
+        for (line, blended) in lines {
+            let blocks = line.chunks_mut(16).zip(blended.chunks(16)).zip(coarse);
+            for ((block, blended), _) in blocks.filter(|(_, coarse)| **coarse) {
+                block.copy_from_slice(blended);
             }
+        }
+    }
+}
+
+/// Makes a color for each pixel of these rows where four share one, blended with those next to them.
+/// A repeated one makes steps of two pixels. Rows of blocks don't count for each other, because they
+/// are drawn one by one. The client does the same on the GPU.
+pub fn blend(
+    full: &mut Vec<u8>,
+    average: Plane,
+    rows: Range<usize>,
+    (width, height): (usize, usize),
+) {
+    let count = width / 2;
+    full.resize(rows.len() * width, 0);
+    // One more at each end, so that the edges have neighbors.
+    let mut mixed = vec![0_u16; count + 2];
+    for (y, line) in rows.zip(full.chunks_exact_mut(width)) {
+        let first = y / 16 * 8;
+        let near = y / 2;
+        let far = if y.is_multiple_of(2) {
+            near.max(first + 1) - 1
+        } else {
+            (near + 1).min((first + 8).min(height / 2) - 1)
+        };
+        let [near, far] = [near, far].map(|y| average.row(y, 0, count));
+        for ((mixed, near), far) in mixed[1..].iter_mut().zip(near).zip(far) {
+            *mixed = 3 * u16::from(*near) + u16::from(*far);
+        }
+        (mixed[0], mixed[count + 1]) = (mixed[1], mixed[count]);
+        let pairs = line.as_chunks_mut::<2>().0.iter_mut();
+        let neighbors = mixed.iter().zip(&mixed[1..]).zip(&mixed[2..]);
+        for (pair, ((left, own), right)) in pairs.zip(neighbors) {
+            let own = 3 * own + 8;
+            // As one number, because the compiler makes slower code for two.
+            *pair = (((own + left) >> 4) | ((own + right) >> 4 << 8)).to_le_bytes();
         }
     }
 }
@@ -236,8 +280,8 @@ mod tests {
         };
         let coarse: Vec<_> = chosen(&coarse, 640).collect();
         let (upper, lower) = full.split_at_mut(32 * SIZE.0);
-        soften(upper, average, &coarse, 0, SIZE.0);
-        soften(lower, average, &coarse, 32, SIZE.0);
+        soften(upper, average, &coarse, 0, SIZE);
+        soften(lower, average, &coarse, 32, SIZE);
         for (i, color) in full.iter().enumerate() {
             let block = i / SIZE.0 / 16 * 40 + i % SIZE.0 / 16;
             assert_eq!(*color == 9, is_coarse(block), "{i}");

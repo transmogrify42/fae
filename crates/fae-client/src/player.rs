@@ -150,20 +150,19 @@ fn shrink(frame: &Frame) -> Option<ColorImage> {
     let size = [frame.width, frame.height].map(|side| side as usize);
     let across = SMALL.min(size[0]).max(1);
     let down = (across * size[1] / size[0].max(1)).max(1);
-    let shift = usize::from(!frame.has_full_color());
     let mut joiner = frame.join()?;
     let (planes, strides) = joiner.rows(0..size[1]);
     let pixel = |x: usize, y: usize| -> [f32; 3] {
         if let Some(original) = frame.original(x, y) {
             return original.map(f32::from);
         }
-        let value = |plane: usize, shift: usize| {
-            let place = (y >> shift) * strides[plane] + (x >> shift);
+        let value = |plane: usize| {
+            let place = y * strides[plane] + x;
             f32::from(planes[plane].get(place).copied().unwrap_or(128))
         };
         // From BT.709 with limited range.
-        let light = (value(0, 0) - 16.0) * 255.0 / 219.0;
-        let [blue, red] = [1, 2].map(|plane| (value(plane, shift) - 128.0) * 255.0 / 224.0);
+        let light = (value(0) - 16.0) * 255.0 / 219.0;
+        let [blue, red] = [1, 2].map(|plane| (value(plane) - 128.0) * 255.0 / 224.0);
         [
             light + 1.5748 * red,
             light - 0.1873 * blue - 0.4681 * red,

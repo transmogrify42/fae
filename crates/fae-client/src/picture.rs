@@ -1179,34 +1179,9 @@ mod tests {
         })
     }
 
-    #[test]
-    fn the_gpu_joins_a_frame_as_the_cpu_does() {
-        let Some(gpu) = gpu() else { return };
-        const SIZE: (u32, u32) = (64, 48);
-        let mut seed = 1_u32;
-        let mut video = || {
-            let pixels = SIZE.0 * SIZE.1;
-            Arc::new(Video::Here(Planes {
-                size: (SIZE.0 as usize, SIZE.1 as usize),
-                data: [pixels, pixels / 4, pixels / 4].map(|pixels| noise(&mut seed, pixels)),
-                strides: [64, 32, 32],
-                full_color: false,
-            }))
-        };
-        let block: Block = [3, 2, 1, 255].repeat(SIDE * SIDE).into();
-        let mut frame = Frame {
-            width: SIZE.0,
-            height: SIZE.1,
-            average: video(),
-            details: Some(video()),
-            // Every third block.
-            coarse: fae_protocol::color::count((0..12).map(|block| block % 3 == 1)).into(),
-            exact: vec![Some([Some(block), None, None, None].into()), None, None],
-            versions: [1, 1, 1].into(),
-            decoding: None,
-            bytes: 0,
-        };
-        let shown = joined(&gpu, &[&frame]);
+    /// Compares it with `plain::draw` and with the formula.
+    fn check_joined(gpu: &Gpu, frame: &Frame) {
+        let shown = joined(gpu, &[frame]);
         assert_eq!(shown[..4], [1, 2, 3, 255]);
         for is_blue_first in [false, true] {
             let mut plain = vec![0; shown.len()];
@@ -1215,12 +1190,12 @@ mod tests {
                 |from: usize, bytes: usize, fill: &mut dyn FnMut(&mut [u8]) -> Option<()>| {
                     fill(&mut plain[from..][..bytes])
                 };
-            plain::draw(&frame, is_blue_first, 64 * 4, &mut there, &mut show).unwrap();
+            plain::draw(frame, is_blue_first, 64 * 4, &mut there, &mut show).unwrap();
             assert_eq!(there, [1; 3]);
             let mut show = |_: usize, _: usize, _: &mut dyn FnMut(&mut [u8]) -> Option<()>| {
                 panic!("it is there already")
             };
-            plain::draw(&frame, is_blue_first, 64 * 4, &mut there, &mut show).unwrap();
+            plain::draw(frame, is_blue_first, 64 * 4, &mut there, &mut show).unwrap();
             if is_blue_first {
                 let pixels = plain.as_chunks_mut::<4>().0.iter_mut();
                 pixels.for_each(|pixel| pixel.swap(0, 2));
@@ -1248,8 +1223,44 @@ mod tests {
                 assert!(off.abs() <= 1.0, "{x}, {y}: off by {off}");
             }
         }
+    }
+
+    #[test]
+    fn the_gpu_joins_a_frame_as_the_cpu_does() {
+        let Some(gpu) = gpu() else { return };
+        const SIZE: (u32, u32) = (64, 48);
+        let mut seed = 1_u32;
+        let mut video = || {
+            let pixels = SIZE.0 * SIZE.1;
+            Arc::new(Video::Here(Planes {
+                size: (SIZE.0 as usize, SIZE.1 as usize),
+                data: [pixels, pixels / 4, pixels / 4].map(|pixels| noise(&mut seed, pixels)),
+                strides: [64, 32, 32],
+                full_color: false,
+            }))
+        };
+        let block: Block = [3, 2, 1, 255].repeat(SIDE * SIDE).into();
+        let mut frame = Frame {
+            width: SIZE.0,
+            height: SIZE.1,
+            average: video(),
+            details: Some(video()),
+            // Every third block.
+            coarse: fae_protocol::color::count((0..12).map(|block| block % 3 == 1)).into(),
+            exact: vec![Some([Some(block), None, None, None].into()), None, None],
+            versions: [1, 1, 1].into(),
+            decoding: None,
+            bytes: 0,
+        };
+        let with_details = frame.details.clone();
+        // Last with both videos, because the rest is about that.
+        for details in [None, with_details] {
+            frame.details = details;
+            check_joined(&gpu, &frame);
+        }
 
         // What another decoder makes, after something else, so that it changes in between.
+        let shown = joined(&gpu, &[&frame]);
         let average = Arc::new(on_gpu(&gpu, &frame.average));
         let details = frame.details.as_deref();
         let details = details.map(|details| Arc::new(on_gpu(&gpu, details)));

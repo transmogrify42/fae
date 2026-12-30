@@ -11,7 +11,10 @@ use std::sync::Arc;
 const QUALITY: u8 = 23;
 /// No picture is made finer than this. With a limit for each picture, the encoder ignores `QUALITY`
 /// and uses all that the limit allows: 39 Mbit/s for a film that looks as good with 6.
-const FINEST: u32 = 19;
+const FINEST: u32 = 10;
+/// How much finer colors are than light. Four pixels share one, so its mistakes are larger, and it
+/// doesn't take much more data.
+const FINER_COLORS: i8 = -3;
 
 /// The worst quality. Small differences to the last frame are then left out.
 const WORST: u8 = 51;
@@ -336,6 +339,8 @@ fn configure(config: &mut NV_ENC_CONFIG) {
     rate.qpMapMode = NV_ENC_QP_MAP_DELTA;
     rate.set_enableAQ(0);
     rate.set_zeroReorderDelay(1);
+    rate.cbQPIndexOffset = FINER_COLORS;
+    rate.crQPIndexOffset = FINER_COLORS;
     rate.minQP = NV_ENC_QP {
         qpInterP: FINEST,
         qpInterB: FINEST,
