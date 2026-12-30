@@ -233,6 +233,10 @@ Where the server's CPU goes there, in two to six sessions of 20 seconds: Fae 8.4
 CUDA all three textures at once, and less arithmetic with the time of each block. In the other video, a loop in Xwayland that
 sets the alpha of each pixel takes most of the difference. It only runs for windows that have a frame from GNOME.
 
+The viewer's CPU in Chrome, by part, for Fae and Selkies: decoding 38% and 25%, the page's own work 33% and 2%, putting the window together 10% and
+8%. Without a GPU, Fae's page works out the colors itself. How it is with one isn't known. Chrome can use the GPU on the test
+screen (`--use-angle=vulkan`), but has to copy each picture back there, and both get only 18 frames per second. It needs a real screen.
+
 Scrolling in the app was measured with `scripts/compare/wheel.sh`. Before, the wheel scrolled twice as far in the app as elsewhere: 32 Mbit/s and
 59%. winit 0.30 takes both the press and the release of a wheel's button for a step. A mouse isn't affected, but the app is where
 the screen has real buttons for the wheel, probably also inside VNC. winit 0.31 has that fixed, and is a beta. With 240 steps, 240 arrive
