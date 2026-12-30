@@ -295,6 +295,12 @@ impl Shared {
         Ok(picture)
     }
 
+    /// Moves the mouse by nothing.
+    pub fn stir_mouse(&self) -> zbus::Result<()> {
+        self.input
+            .call("NotifyPointerMotionRelative", &(0.0_f64, 0.0_f64))
+    }
+
     /// Takes away the last one.
     pub fn remove_monitor(&mut self) -> zbus::Result<()> {
         match self.streams.pop() {

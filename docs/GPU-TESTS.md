@@ -75,10 +75,15 @@ watermarks, Vulkan Video and H.265 ran on December 25. Next:
       fences, it went back 16 times on Wayland with 46, but only
       once on X11, so five readings there prove less. All had 60 frames per second, and a key took 10.6, 10.8 and 11.9 ms (p90).
     - The same with GNOME 47: 60 frames per second, no step back in five readings.
-    - GNOME 40 to 45 don't work well in Fae on Wayland with this GPU, each tried in a container. 40 lacks a call that Fae needs, 42 gives no
-      monitor, 44 and 45 end when the picture starts, and 45 does so in its own code for the mouse and keyboard. 43 gave no picture because
-      Fae didn't take one in the main memory after the GPU's had been agreed on. It does now, but its Xwayland draws on the CPU: 17 frames
-      per second. Fae says that it needs 46, and that X11 is there for older ones. 40 and 42 to 45 work on X11 on this GPU.
+    - GNOME 42 to 45, each in a container: 60 frames per second and no step back in five readings each. A key took 23.2, 22.9, 22.7 and
+      14.7 ms (p90), with 47 20.4 ms, and with 46 and 48 11.3 and 11.7 ms in the same session. Why it is slower with 42 to 44 and 47 is not
+      known. Four faults were in the way: Fae didn't take pictures in the main memory after the GPU's had been agreed on (43), started
+      WirePlumber in a way that Ubuntu 22.04's doesn't know (42), didn't have GNOME tell Xwayland how NVIDIA lays out pictures (42 and 43),
+      and scrolled before the mouse had moved, which crashes GNOME itself (45, and 44 also ended).
+    - The containers of 42 to 44 needed a newer `libnvidia-egl-wayland` than their systems have: NVIDIA's own 1.1.24. Without one that fits
+      the driver, programs draw on the CPU or not at all.
+    - GNOME 40 crashes in its own code when someone connects, and 40 and 41 can't add monitors to a session that has started. Fae says that
+      it needs 42 on Wayland, and that X11 is there for older ones. 40 works on X11 on this GPU. 41 wasn't tried.
     - Without the driver's fences, as with an older one, Xwayland waits for the GPU: 60 frames per second and no step back in five readings
       each on X11 and on Wayland with GNOME 46. Older versions of Linux take the same way, but weren't tried.
     - Without the GPU's entries in `/run/udev`, `tags` included, as in a container, GNOME finds no GPU. The pictures then come through the

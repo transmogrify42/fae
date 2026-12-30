@@ -33,8 +33,8 @@ const NEEDED: [(&str, &str); 2] = [
     ("Xwayland", "xwayland or xorg-x11-server-Xwayland"),
 ];
 
-/// The first version that works well without a monitor. Older ones crash, show nothing or draw slowly.
-const OLDEST: u32 = 46;
+/// 40 and 41 can't add monitors to a session that has started, and 40 crashes when someone connects.
+const OLDEST: u32 = 42;
 
 /// `answer` is what GNOME says about its version, such as `GNOME Shell 46.0`.
 fn check_version(answer: &str) -> Result<u32> {
@@ -135,6 +135,8 @@ impl GnomeDesktop {
             .env("RUNNING_UNDER_GDM", "yes");
         if draws_with_nvidia() {
             put_fences(&mut shell, &record.folder)?;
+            // Older versions don't tell programs how NVIDIA lays out pictures, and Xwayland ends without it.
+            shell.env("MUTTER_DEBUG_SEND_KMS_MODIFIERS", "1");
         }
         let session = gnome_session::Session::default();
         let connection = Builder::address(own.address.as_str())?
@@ -468,7 +470,9 @@ mod tests {
     fn says_what_to_do_with_an_older_version() {
         assert_eq!(check_version("GNOME Shell 46.0\n").unwrap(), 46);
         assert_eq!(check_version("GNOME Shell 50.1\n").unwrap(), 50);
-        let problem = check_version("GNOME Shell 43.9\n").unwrap_err().to_string();
+        let problem = check_version("GNOME Shell 40.10\n")
+            .unwrap_err()
+            .to_string();
         assert!(problem.contains("GNOME on X11"), "{problem}");
         assert!(check_version("").is_err());
     }

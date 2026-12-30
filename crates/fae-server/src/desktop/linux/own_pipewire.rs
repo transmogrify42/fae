@@ -82,7 +82,7 @@ impl OwnPipeWire {
 /// Has WirePlumber connect programs and leave devices alone. Version 0.4, as in Ubuntu 24.04, knows no
 /// profiles, but can be told which parts it should load.
 fn connects_only(wireplumber: &mut Command, folder: &Path) -> Result<()> {
-    if knows_profiles(&programs::version("wireplumber")) {
+    if knows_profiles() {
         wireplumber.args(["--profile", "video-only"]);
     } else {
         let config = folder.join("connections.conf");
@@ -92,23 +92,8 @@ fn connects_only(wireplumber: &mut Command, folder: &Path) -> Result<()> {
     Ok(())
 }
 
-fn knows_profiles(version: &str) -> bool {
-    !version.contains("libwireplumber 0.4.")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn older_versions_of_wireplumber_have_a_file_instead_of_profiles() {
-        let of = |number| {
-            format!(
-                "wireplumber\nCompiled with libwireplumber {number}\nLinked with libwireplumber {number}\n"
-            )
-        };
-        assert!(!knows_profiles(&of("0.4.17")));
-        assert!(knows_profiles(&of("0.5.13")));
-        assert!(knows_profiles(""));
-    }
+/// Not all versions say which one they are.
+fn knows_profiles() -> bool {
+    let help = Command::new("wireplumber").arg("--help").output();
+    help.is_ok_and(|help| String::from_utf8_lossy(&help.stdout).contains("--profile"))
 }

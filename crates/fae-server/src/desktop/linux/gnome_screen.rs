@@ -116,7 +116,8 @@ impl GnomeScreen {
         for down in [true, false] {
             shared.press_key(UNKNOWN, down)?;
         }
-        shared.scroll(0.0, 0.0)?;
+        // Not by scrolling: GNOME 44 and 45 crash if the mouse hasn't moved before.
+        shared.stir_mouse()?;
         let typist = if shared.takes_keymaps() {
             Typist::Keys(Box::default())
         } else {
