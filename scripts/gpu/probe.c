@@ -18,6 +18,10 @@
 #define BITS 12
 static int BLOCK=48;
 static Display *d; static XImage *im; static XShmSegmentInfo shm; static int X, Y, W, H;
+static double now(void);
+// How often and how long the picture stood still for more than 0.2 s, and in long tests how many frames came in each second.
+static void freezes(double*t,int n,double start,double much){int k=0;double sum=0,last=start;for(int i=0;i<=n;i++){double at=i<n?t[i]:start+much;if(at-last>.2){k++;sum+=at-last;}last=at;}
+ printf("freezes %d frozen_s %.1f",k,sum);if(much>=30){printf(" each_second");int i=0;for(int a=1;a<=much;a++){int c=0;while(i<n&&t[i]<start+a){i++;c++;}printf(" %d",c);}}printf("\n");}
 static double now(void){struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);return t.tv_sec+t.tv_nsec/1e9;}
 static void area(int x,int y,int w,int h){X=x;Y=y;W=w;H=h;int s=DefaultScreen(d);
  im=XShmCreateImage(d,DefaultVisual(d,s),DefaultDepth(d,s),ZPixmap,NULL,&shm,w,h);
@@ -35,7 +39,7 @@ int main(int c,char**v){if(getenv("SCALE"))BLOCK*=atoi(getenv("SCALE"));d=XOpenD
    int g=code;for(int m=g>>1;m;m>>=1)g^=m;
    if(g!=last){if(last>=0&&((g-last)&4095)>2048)back++;last=g;t[n++]=now();}usleep(1500);}
   double gap=0;int h=0;for(int i=1;i<n;i++){double g=t[i]-t[i-1];h+=g>.025;if(g>gap)gap=g;}
-  printf("fps %.1f hitches_per_s %.1f gap_ms %.0f back %d looks %.0f\n",n/much,h/much,gap*1000,back,samples/much);
+  printf("fps %.1f hitches_per_s %.1f gap_ms %.0f back %d looks %.0f ",n/much,h/much,gap*1000,back,samples/much);freezes(t,n,s,much);
  }else if(!strcmp(v[1],"pictures")){area(0,0,1920,1080);
   for(int k=0;k<much;k++){usleep(700000);look();int code=0;for(int i=0;i<BITS;i++)if(light(i*BLOCK+BLOCK/2,BLOCK/2)>128)code|=1<<i;
    int g=code;for(int m=g>>1;m;m>>=1)g^=m;fwrite(&g,4,1,stdout);fwrite(im->data,1920*4,1080,stdout);}
@@ -54,7 +58,7 @@ int main(int c,char**v){if(getenv("SCALE"))BLOCK*=atoi(getenv("SCALE"));d=XOpenD
  }else if(!strcmp(v[1],"scroll")){area(560,300,768,640);static unsigned char a[CELLS],b[CELLS];look();int k=cells(a),samples=0;double s=now();
   while(now()-s<much){look();samples++;cells(b);if(differ(a,b,k)>.03){memcpy(a,b,k);t[n++]=now();}usleep(1500);}
   double gap=0;for(int i=1;i<n;i++)if(t[i]-t[i-1]>gap)gap=t[i]-t[i-1];
-  printf("fps %.1f gap_ms %.0f looks %.0f\n",n/much,gap*1000,samples/much);
+  printf("fps %.1f gap_ms %.0f looks %.0f ",n/much,gap*1000,samples/much);freezes(t,n,s,much);
  }else{area(400,300,1100,480);static unsigned char a[CELLS],b[CELLS];KeyCode key=XKeysymToKeycode(d,XK_a);int lost=0;srand(7);
   for(int i=0;i<much;i++){usleep(250000+rand()%150000);look();int k=cells(a);double s=now();XTestFakeKeyEvent(d,key,1,0);XFlush(d);
    int up=0;for(;;){look();cells(b);double e=now()-s;if(!up&&e>.03){XTestFakeKeyEvent(d,key,0,0);XFlush(d);up=1;}

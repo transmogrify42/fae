@@ -62,6 +62,49 @@ number. It takes over nothing on the real screen, and only stops programs that i
 screen without a GPU, so its own load is higher than on a real one. This was tried with GNOME and KDE without a GPU. The view `web`,
 4K and `prepare.sh` haven't run yet.
 
+## Fae next to Selkies, KasmVNC and TigerVNC
+
+`scripts/compare/run.sh` gives each product the same GNOME and the same programs in a container with Ubuntu 24.04, and shows it in
+its own viewer on the same computer, over a test screen that nobody sees. It needs from the administrator: Docker for this account
+(which is as much as root), and the NVIDIA Container Toolkit for a GPU. Besides that:
+
+1. Run `scripts/gpu/prepare.sh`. Install `xtigervncviewer` and Google Chrome for the viewers.
+2. Put these in `~/fae-tests/bin`: the program `selkies` 2.3.1, and the packages for Ubuntu 24.04 of KasmVNC 1.5.0 and of VirtualGL.
+   Selkies and KasmVNC need VirtualGL to use a GPU. TigerVNC comes from Ubuntu.
+3. Run it for everything, or for one part at a time:
+
+       scripts/compare/run.sh gpu "app fae selkies kasm tiger" "video scroll letter" "good bad bandwidth delay"
+
+| Test | What is measured |
+|---|---|
+| `video` | A film at 60 frames per second: frames, stutters, freezes, and how close the picture is to the film |
+| `scroll` | A long LibreOffice document that never stops: frames and freezes |
+| `letter` | From pressing a key until the screen changes: mean, spread, median, p10, p90, p99, the first key and lost keys |
+
+Every line also has the data, the CPU and memory of server and viewer, and the GPU.
+
+| Link | What it is |
+|---|---|
+| `good` | No limits. Video five times, scrolling three times, 60 keys |
+| `bad` | 20 Mbit/s and 40 ms, and every 30 seconds: 4 s with 5% loss and uneven delays, 4 s with 1 Mbit/s, and 1 s with nothing at all. Each test lasts a minute. It also says how many seconds each product takes to recover |
+| `bandwidth` | 250 and 500 kbit/s, 1, 2, 5, 10, 20, 50 and 100 Mbit/s, with a round trip of 40 ms and no loss |
+| `delay` | Round trips of 5, 10, 20, 40, 80, 150, 250 and 400 ms, with 20 Mbit/s and no loss |
+
+To keep it fair:
+
+- On the good link, all have about the same picture quality. Selkies is set to `--video-crf=20` for the video and 14 for scrolling. On a
+  GPU, check this with the measured quality first, and change `SELKIES` if it differs by more than 1 dB.
+- On all other links, each product adapts as it does on its own. Compare the quality there too: more frames of a worse picture are
+  not better.
+- Limits, loss and delay are only on the way from the server to the viewer, where the data is. They apply to TCP and UDP alike.
+- Run nothing else at the same time, look at every picture, and run each product again in another order before trusting a
+  difference below 10%.
+- The goal is 20% better than Selkies in everything. In Chrome, count only what comes on top of Chrome with an empty page.
+
+Results are in `~/fae-tests/compare.txt`. Tried without a GPU, on the good link: Fae's app, Selkies, KasmVNC
+and TigerVNC. Not tried yet: a GPU, Fae in Chrome in this form, and the other links, which need the kernel module `sch_netem`. Sunshine, 4K, 120 frames per second, and a
+viewer on another computer aren't in the script.
+
 ## On AMD and on Intel
 
 EC2 can't be used for this. In us-west-2 it no longer offers its machines with AMD GPUs (G4ad), and it has none with Intel's.
