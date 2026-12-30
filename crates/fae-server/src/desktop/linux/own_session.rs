@@ -3,6 +3,7 @@
 
 use super::connections::Controllers;
 use super::own_systemd;
+use super::persons_services;
 use super::programs::{self, Program};
 use super::records::Record;
 use super::sessions::Session;
@@ -31,6 +32,7 @@ pub struct OwnSession {
     _surroundings: Surroundings,
     pub folder: RunFolder,
     _systemd: Option<zbus::blocking::Connection>,
+    _shared: Vec<zbus::Task<()>>,
 }
 
 impl OwnSession {
@@ -78,6 +80,7 @@ impl OwnSession {
             log!("Programs in snaps may not start: {reason}");
             None
         });
+        let shared = persons_services::pass_on(&address);
         let all = Self {
             bus,
             address,
@@ -85,6 +88,7 @@ impl OwnSession {
             _surroundings: surroundings,
             folder,
             _systemd: systemd,
+            _shared: shared,
         };
         Ok((all, controllers))
     }

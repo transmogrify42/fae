@@ -37,6 +37,7 @@ mod own_pipewire;
 mod own_session;
 mod own_systemd;
 mod pasting;
+mod persons_services;
 mod pipewire;
 mod plasma;
 mod pods;
