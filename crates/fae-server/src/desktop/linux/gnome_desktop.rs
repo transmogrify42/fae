@@ -2,12 +2,13 @@
 //! to run. Nothing of it touches the person's own files, or a GNOME that they run elsewhere.
 
 use super::gnome_session::{self, Presence};
+use super::nvidia_apps::wait_for_drawing;
+use super::own_pipewire::{self, OwnPipeWire};
 use super::own_session::{OwnSession, copy_variables, need, wait_for};
 use super::programs::{self, Program};
 use super::records::Record;
 use super::sessions::{Session, entry, without_codes};
 use super::sockets::RunFolder;
-use super::sound::server_for_pipewire;
 use super::viewers::Viewers;
 use super::virtual_screen::draw_on_the_cpu;
 use super::x_display::XDisplay;
@@ -17,7 +18,6 @@ use gvdb::write::{FileWriter, HashTableBuilder};
 use std::error::Error;
 use std::ffi::OsString;
 use std::os::unix::fs::MetadataExt;
-use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
@@ -28,55 +28,13 @@ use zbus::blocking::fdo::DBusProxy;
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 /// What GNOME needs, and the packages that usually have it.
-const NEEDED: [(&str, &str); 4] = [
+const NEEDED: [(&str, &str); 2] = [
     ("gnome-shell", "gnome-shell"),
-    ("pipewire", "pipewire"),
-    ("wireplumber", "wireplumber"),
     ("Xwayland", "xwayland or xorg-x11-server-Xwayland"),
 ];
 
-/// The oldest version of GNOME that Fae has started on Wayland.
-const OLDEST: u32 = 46;
-
 /// The first version that Xwayland can tell when a picture is drawn.
 const KNOWS_WHEN_DRAWN: u32 = 47;
-
-/// GNOME for Wayland, if someone has GNOME for X11 and an NVIDIA GPU. NVIDIA's driver says that it can
-/// use a window's picture in Xwayland, but fails. GNOME then copies each window itself, and crashes when
-/// one changes its size meanwhile, as LibreOffice's does when it opens.
-pub fn instead_of_x11(session: &Session, gpu: Option<&Path>) -> Option<Session> {
-    if session.is_wayland || !session.is_gnome() || !draws_with_nvidia(gpu) {
-        return None;
-    }
-    let other = session.for_wayland()?;
-    let missing = NEEDED
-        .iter()
-        .find_map(|(program, package)| need(program, package).err());
-    if let Some(missing) = missing {
-        log!(
-            "GNOME on X11 can crash with NVIDIA's driver, and on Wayland it can't start: {missing}"
-        );
-        return None;
-    }
-    if version(&shown("gnome-shell"))? < OLDEST {
-        return None;
-    }
-    log!("GNOME runs on Wayland, because it can crash on X11 with NVIDIA's driver");
-    Some(other)
-}
-
-/// Has Xwayland wait until the GPU has drawn a picture. GNOME would show the one before now and then.
-fn wait_for_drawing(shell: &mut Command, folder: &Path) -> Result<()> {
-    let library = folder.join("xwayland.so");
-    std::fs::write(&library, fae_xwayland::LIBRARY)?;
-    let mut all = library.into_os_string();
-    if let Some(others) = std::env::var_os("LD_PRELOAD").filter(|others| !others.is_empty()) {
-        all.push(":");
-        all.push(others);
-    }
-    shell.env("LD_PRELOAD", all);
-    Ok(())
-}
 
 /// From an answer such as `GNOME Shell 46.0`.
 fn version(answer: &str) -> Option<u32> {
@@ -84,9 +42,8 @@ fn version(answer: &str) -> Option<u32> {
     number.split('.').next()?.parse().ok()
 }
 
-/// Whether the desktop will draw with NVIDIA's own driver. GNOME on Wayland chooses its GPU itself, so
-/// this says no if someone wants a certain one of several.
-fn draws_with_nvidia(wanted: Option<&Path>) -> bool {
+/// Whether the desktop will draw with NVIDIA's own driver. GNOME on Wayland chooses its GPU itself.
+fn draws_with_nvidia() -> bool {
     let files = std::fs::read_dir("/dev/dri")
         .into_iter()
         .flatten()
@@ -95,10 +52,7 @@ fn draws_with_nvidia(wanted: Option<&Path>) -> bool {
         .filter(|name| name.to_string_lossy().starts_with("renderD"))
         .collect();
     nodes.sort();
-    let Some(first) = nodes
-        .first()
-        .filter(|_| wanted.is_none() || nodes.len() == 1)
-    else {
+    let Some(first) = nodes.first() else {
         return false;
     };
     let driver = Path::new("/sys/class/drm")
@@ -136,12 +90,11 @@ const MODE: &str = "fae";
 const EXTENSION: &str = "in-front@fae";
 const EXTENSION_CODE: &str = include_str!("gnome_shell/extension.js");
 
-const SPEAKERS: &str = include_str!("gnome_sound.conf");
-
 /// The programs stop in this order.
 pub struct GnomeDesktop {
     shell: Program,
     others: Vec<Program>,
+    _pipewire: OwnPipeWire,
     pub connection: Connection,
     pub session: gnome_session::Session,
     pub own: OwnSession,
@@ -155,7 +108,7 @@ impl GnomeDesktop {
         viewers: &Viewers,
         wake: Wake,
     ) -> Result<(Self, Controllers)> {
-        for (program, package) in NEEDED {
+        for (program, package) in NEEDED.into_iter().chain(own_pipewire::NEEDED) {
             need(program, package)?;
         }
         check_x_sockets()?;
@@ -171,18 +124,12 @@ impl GnomeDesktop {
             .arg(format!("wayland-{}", 1000 + display))
             // Then the X server for its apps takes a number that nobody expects to be free.
             .env("RUNNING_UNDER_GDM", "yes");
-        if draws_with_nvidia(None)
-            && version(&shown("gnome-shell")).is_some_and(|version| version < KNOWS_WHEN_DRAWN)
+        if draws_with_nvidia()
+            && version(&programs::version("gnome-shell"))
+                .is_some_and(|version| version < KNOWS_WHEN_DRAWN)
         {
             wait_for_drawing(&mut shell, &record.folder)?;
         }
-        let mut pipewire = own.command("pipewire");
-        let mut wireplumber = own.command("wireplumber");
-        // What it remembers about this desktop isn't for the person's own sound.
-        wireplumber.env("XDG_STATE_HOME", &record.folder);
-        // It only connects the picture, and has nothing to do with the computer's own sound.
-        wireplumber.args(connects_only(&shown("wireplumber")));
-
         let session = gnome_session::Session::default();
         let connection = Builder::address(own.address.as_str())?
             .name(gnome_session::NAME)?
@@ -191,24 +138,12 @@ impl GnomeDesktop {
             .method_timeout(PATIENCE)
             .build()?;
         session.listen(&connection, wake)?;
-        let mut pipewire = Program::start(&mut pipewire)?;
-        wait_for("PipeWire", &mut pipewire, || {
-            UnixStream::connect(own.folder.path().join("pipewire-0")).is_ok()
-        })?;
-        // Most apps find Fae's sound server without this. It ends by itself if PipeWire can't do it.
-        let config = record.folder.join("sound.conf");
-        std::fs::write(&config, SPEAKERS)?;
-        let mut speakers = own.command("pipewire");
-        speakers.arg("--config").arg(&config);
-        speakers.env("PULSE_SERVER", server_for_pipewire(&record.folder));
-        let others = vec![
-            Program::start(&mut speakers)?,
-            Program::start(&mut wireplumber)?,
-            pipewire,
-        ];
+        let command = |program: &str| own.command(program);
+        let pipewire = OwnPipeWire::start(command, own.folder.path(), &record.folder)?;
         let mut desktop = Self {
             shell: Program::start(&mut shell)?,
-            others,
+            others: Vec::new(),
+            _pipewire: pipewire,
             connection,
             session,
             own,
@@ -286,7 +221,7 @@ fn prepare(
     folder: &RunFolder,
     record: &Record,
 ) -> Result<()> {
-    command.env("PIPEWIRE_RUNTIME_DIR", folder.path());
+    command.env(own_pipewire::PLACE, folder.path());
     // Many apps still come through Xwayland.
     draw_on_the_cpu(command);
     let data = record.folder.join("data");
@@ -407,25 +342,6 @@ fn service(name: &str) -> Option<String> {
     Some(run.to_owned())
 }
 
-/// What a program says about its version. Empty if it can't.
-fn shown(program: &str) -> String {
-    let answer = Command::new(program).arg("--version").output();
-    answer.map_or_else(
-        |_| String::new(),
-        |answer| String::from_utf8_lossy(&answer.stdout).into(),
-    )
-}
-
-/// Has WirePlumber connect programs and leave devices alone. Version 0.4, as in Ubuntu 24.04, knows no
-/// profiles and ends, but has a file for this.
-fn connects_only(version: &str) -> [&'static str; 2] {
-    if version.contains("libwireplumber 0.4.") {
-        ["--config-file", "policy.conf"]
-    } else {
-        ["--profile", "video-only"]
-    }
-}
-
 /// What the person and the system want to run in every desktop of this kind.
 fn started_by_themselves(shell: &Command) -> Vec<String> {
     let own = super::settings_folder();
@@ -521,18 +437,6 @@ mod tests {
             fae_mode(own_panel)["panel"]["right"],
             serde_json::json!(["clock"])
         );
-    }
-
-    #[test]
-    fn older_versions_of_wireplumber_have_a_file_instead_of_profiles() {
-        let of = |number| {
-            format!(
-                "wireplumber\nCompiled with libwireplumber {number}\nLinked with libwireplumber {number}\n"
-            )
-        };
-        assert_eq!(connects_only(&of("0.4.17"))[0], "--config-file");
-        assert_eq!(connects_only(&of("0.5.13"))[0], "--profile");
-        assert_eq!(connects_only("")[0], "--profile");
     }
 
     #[test]

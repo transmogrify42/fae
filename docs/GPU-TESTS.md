@@ -43,32 +43,42 @@ watermarks, Vulkan Video and H.265 ran on December 25. Next:
 21. The memory of Fae and of the GPU when pictures come through the main memory, which was 10 GB on December 28.
 22. Scrolling in LibreOffice in a desktop on X11 with a GPU, with and without `GDK_RENDERING=similar`.
     It had 8.6 frames per second before Fae let GTK 3 draw its windows itself.
-23. GNOME 46 on X11 crashes in Fae when LibreOffice opens on an NVIDIA GPU (RTX 3060, driver 620.85.02, Ubuntu 24.04 in a container).
-    Not fixed. The driver offers `GLX_EXT_texture_from_pixmap` in Xwayland, but `glXBindTexImageEXT` fails with `GLXBadPixmap`. GNOME then
-    copies each window with `XShmGetImage`, gets `BadMatch`, probably because the window changes its size meanwhile, and quits. The driver
-    fails in the same way in Selkies' X server, where GNOME hasn't crashed in the few sessions so far. With VirtualGL, which doesn't offer
-    the extension, GNOME crashed with the same error in TigerVNC. Tried without success:
-    - `COGL_DRIVER=gles2`: it crashes as before.
-    - Mesa's Zink for GNOME: it lives and uses the GPU, but shows no windows.
-    A workaround: with an NVIDIA GPU, Fae starts GNOME 46 and newer on Wayland, also if the account's session is for X11. One session
-    or more of each test with Fae's app in 1080p on December 29, viewer and server on the same computer:
+23. Done: GNOME 46 on X11 crashed in Fae when LibreOffice opened on an NVIDIA GPU (RTX 3060, driver 620.85.02, Ubuntu 24.04 in a container).
+    The driver doesn't give GNOME the pictures of windows in Xwayland. GNOME then copied each window with `XShmGetImage`, and quit with an X
+    error when a window had changed its size meanwhile. `crates/fae-xwayland` gives GNOME those pictures in another way now, without a
+    copy, and its README says how. For a while, Fae started GNOME on Wayland instead. Now an account gets the one it is set to again.
 
-    | | X11 | Wayland |
-    |---|---|---|
-    | Video | 60 fps | 52 fps |
-    | Scrolling | GNOME often crashes | 54 fps |
-    | A key (median) | 31 ms | 10 ms |
-    | Server's CPU, video | 37% | 35% |
+    A key took 31 ms there, and 10 on Wayland. Xwayland kept each of GNOME's pictures until the next beat of a screen that isn't there.
+    GNOME's pictures are shown at once now. One session with Fae's app in 1080p on December 30, viewer and server on the same computer:
 
-    Fixed since then: 60 fps on Wayland. GNOME leaves out a picture that comes a bit sooner than the stream's rate allows, so Fae asks for
-    twice the rate. All 60 come then, but about 1 in 100 was older than the one before: Xwayland 23.2 gives a picture to GNOME before the
-    GPU has drawn it. The workaround for that is `crates/fae-xwayland`, which makes Xwayland wait, for GNOME older than 47. Not tested: GNOME 47
-    and newer with an NVIDIA GPU.
+    | p90 of the readings, the worse end | Typing | Scrolling | Video drawn by the GPU | Video through the main memory |
+    |---|---|---|---|---|
+    | Delay of a key | 10.9 ms | | | |
+    | Frames per second | | 60.0 | 60.0 | 60.2 |
+    | Steps back | | | 0 | 0 |
+    | Data | 0.1 Mbit/s | 7.6 Mbit/s | 31.3 Mbit/s | 31.1 Mbit/s |
+    | Server's CPU | 2% | 31% | 14% | 42% |
+    | Viewer's CPU | 2% | 30% | 44% | 53% |
 
-    What is left on Wayland:
+    GNOME 40 (Rocky Linux 9), 42 (Ubuntu 22.04) and 48 (Debian 13) also ran on X11 on this GPU in containers: 200 fast changes of
+    LibreOffice's size, the overview and four more starts of LibreOffice, and GNOME lived on each time. Speed was only measured with 46.
+    GNOME 40 doesn't start for an account that lingers but isn't signed in. That has nothing to do with the GPU.
+
+    Looked at: letters, scrolled text and both videos in the app with GNOME 46, and LibreOffice before and after scrolling with the others.
+    Not tested: other window managers that draw with the pictures of windows on NVIDIA GPUs, such as those of KDE and Cinnamon on X11.
+
+    On Wayland:
+    - GNOME leaves out a picture that comes a bit sooner than the stream's rate allows, so Fae asks for twice the rate, and all 60 come.
+    - About 1 in 100 was older than the one before, because Xwayland 23.2 gives a picture to GNOME before the GPU has drawn it.
+      `crates/fae-xwayland` makes Xwayland wait for that, for GNOME older than 47. That is a way around it, not a
+      repair. GNOME 48 with Xwayland 24.1 does without: 60 frames per second, no step back in five readings, and 11.6 ms for a key (p90).
     - Without the GPU's entries in `/run/udev`, `tags` included, as in a container, GNOME finds no GPU. The pictures then come through the
       main memory: 48% CPU instead of 35%, and 14 ms for a key.
-    - Programs that only know PipeWire find no speakers with GNOME 46 on Ubuntu 24.04. Those that know PulseAudio play.
+
+    Programs that only know PipeWire had no speakers on Ubuntu 24.04. PipeWire 1.0's module for sound servers crashed at about one start in
+    six, and WirePlumber 0.4 didn't choose the speakers. PipeWire writes into a pipe now, and Fae reads it. X11 desktops have a PipeWire of
+    their own now too. A tone of two seconds arrived whole and without a gap in 12 of 12 new desktops, six on X11 and six
+    on Wayland. Not tested: PipeWire's programs on X11 in other systems, and what listening to it is like.
 24. Done: why NVENC used all 50 Mbit/s for a 1080p video. With a limit for the data, it ignores the quality that it was asked for, and makes
     the picture finer until the limit is reached. A floor for the quantizer stops that. It was 19 at first, and is 10 now, with colors
     3 finer: 28 Mbit/s instead of 10, for 3 dB of brightness and 4 dB of all colors.
@@ -268,8 +278,8 @@ Tried without a gain: blending the colors in the page with fewer steps. It took 
 much of the CPU as before.
 
 Scrolling in the app was measured with `scripts/compare/wheel.sh`. Before, the wheel scrolled twice as far in the app as elsewhere: 32 Mbit/s and
-59%. winit 0.30 takes both the press and the release of a wheel's button for a step. A mouse isn't affected, but the app is where
-the screen has real buttons for the wheel, probably also inside VNC. winit 0.31 has that fixed, and is a beta. With 240 steps, 240 arrive
+59%. winit 0.30 takes both the press and the release of a wheel's button for a step, where the screen has real buttons for the wheel, as here.
+The app leaves out the release now. An ordinary mouse was never affected. With 240 steps, 240 arrive
 from Fae in Chrome, Selkies and TigerVNC too, but 576 from KasmVNC, so its text moves further.
 
 Not known: why the data of Selkies differs so much between readings of the same video, and whether GNOME's crash is what makes it black.

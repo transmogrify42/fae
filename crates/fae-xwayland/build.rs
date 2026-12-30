@@ -1,14 +1,19 @@
-//! Builds the library that GNOME and Xwayland load.
+//! Builds the libraries that GNOME and Xwayland load.
 
 use std::env;
 use std::path::PathBuf;
 
 fn main() {
-    println!("cargo:rerun-if-changed=src/wait.c");
+    println!("cargo:rerun-if-changed=src");
     if env::var("CARGO_CFG_TARGET_OS").unwrap() != "linux" {
         return;
     }
-    let out = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("wait.so");
+    build("wait");
+    build("pixmaps");
+}
+
+fn build(name: &str) {
+    let out = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join(format!("{name}.so"));
     let mut compiler = cc::Build::new().opt_level(2).get_compiler().to_command();
     compiler
         .args([
@@ -19,7 +24,8 @@ fn main() {
             "-fvisibility=hidden",
             "-s",
         ])
-        .args(["src/wait.c", "-ldl", "-o"])
+        .arg(format!("src/{name}.c"))
+        .args(["-ldl", "-Wl,--no-undefined", "-o"])
         .arg(&out);
     let output = compiler
         .output()

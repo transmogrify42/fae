@@ -1,6 +1,6 @@
 [package]
 name = "fae-xwayland"
-description = "Makes Xwayland wait for NVIDIA GPUs in the Fae virtual desktop system"
+description = "What is missing between Xwayland, GNOME and NVIDIA GPUs in the Fae virtual desktop system"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

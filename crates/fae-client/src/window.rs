@@ -47,6 +47,8 @@ use std::time::{Duration, Instant};
 use tokio::runtime::Runtime;
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalPosition};
+#[cfg(target_os = "linux")]
+use winit::event::DeviceEvent;
 use winit::event::{
     ElementState, Ime, KeyEvent, MouseButton, MouseScrollDelta, Touch, TouchPhase, WindowEvent,
 };
@@ -98,6 +100,7 @@ fn run(
         address: options.address,
         offered,
         is_remembered: false,
+        wheel_comes_up: false,
         start: None,
         desktop: None,
         number: 0,
@@ -320,6 +323,8 @@ struct Program {
     desktop: Option<Desktop>,
     /// Counts attempts. What comes late from an old one doesn't matter.
     number: u64,
+    /// The next step of the wheel is a button that comes up, and not a step.
+    wheel_comes_up: bool,
     #[cfg(target_os = "macos")]
     menus: Option<menu::Menus>,
     result: Result<(), String>,
@@ -704,7 +709,25 @@ impl ApplicationHandler<Happened> for Program {
         self.follow(events);
     }
 
+    /// Some X11 screens have a wheel that is made of buttons, as with VNC. For those, winit 0.30 tells of a
+    /// step when the button goes down, and of another when it comes up. This comes right before each.
+    #[cfg(target_os = "linux")]
+    fn device_event(&mut self, _: &ActiveEventLoop, _: winit::event::DeviceId, event: DeviceEvent) {
+        if let DeviceEvent::Button {
+            button: 4..=7,
+            state,
+        } = event
+        {
+            self.wheel_comes_up = state == ElementState::Released;
+        }
+    }
+
     fn window_event(&mut self, events: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        if matches!(event, WindowEvent::MouseWheel { .. })
+            && std::mem::take(&mut self.wheel_comes_up)
+        {
+            return;
+        }
         if let Some(start) = &mut self.start
             && start.id() == id
         {

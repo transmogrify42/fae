@@ -45,8 +45,11 @@ __attribute__((constructor)) static void start(void) {
         return;
     strcpy(own_path, info.dli_fname);
     leave_environment();
-    if (is_xwayland(program_invocation_name) && &epoxy_glFlush && &epoxy_glFinish)
+    if (is_xwayland(program_invocation_name) && &epoxy_glFlush && &epoxy_glFinish) {
+        // The driver sleeps while it waits. Otherwise it keeps a CPU core busy.
+        setenv("__GL_YIELD", "USLEEP", 0);
         epoxy_glFlush = wait_for_gpu;
+    }
 }
 
 // GNOME starts Xwayland with this function of GLib.
@@ -56,8 +59,6 @@ g_subprocess_launcher_spawnv(void *launcher, const char *const *command, void **
     void (*set)(void *, const char *, const char *, int) = dlsym(RTLD_NEXT, "g_subprocess_launcher_setenv");
     if (set && own_path[0] && command && command[0] && is_xwayland(command[0])) {
         set(launcher, PRELOAD, own_path, 1);
-        // The driver sleeps while it waits. Otherwise it keeps a CPU core busy.
-        set(launcher, "__GL_YIELD", "USLEEP", 0);
     }
     return spawn(launcher, command, error);
 }

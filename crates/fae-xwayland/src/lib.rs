@@ -1,10 +1,13 @@
-//! A library that makes Xwayland wait until an NVIDIA GPU has drawn a picture. GNOME loads it with
-//! `LD_PRELOAD`, where it has to come first, and passes it on to Xwayland only.
+//! Libraries for what NVIDIA's driver leaves out in Xwayland. Programs load them with `LD_PRELOAD`.
 
 #![cfg(target_os = "linux")]
 
-/// What is in it.
-pub const LIBRARY: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/wait.so"));
+/// Makes Xwayland wait until the GPU has drawn a picture. It has to come first. GNOME on Wayland passes
+/// it on to Xwayland only.
+pub const WAIT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/wait.so"));
+
+/// Lets GNOME on X11 draw with the pictures of its windows. Other programs don't notice it.
+pub const PIXMAPS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/pixmaps.so"));
 
 #[cfg(test)]
 mod tests {

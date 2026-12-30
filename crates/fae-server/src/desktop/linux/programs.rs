@@ -30,6 +30,15 @@ pub fn find(name: &str) -> Option<PathBuf> {
         .find(|path| path.is_file())
 }
 
+/// What a program says about its version. Empty if it can't.
+pub fn version(program: &str) -> String {
+    let answer = Command::new(program).arg("--version").output();
+    answer.map_or_else(
+        |_| String::new(),
+        |answer| String::from_utf8_lossy(&answer.stdout).into(),
+    )
+}
+
 /// Runs a small tool with this input, and says whether it worked.
 pub fn run_with_input(command: &mut Command, input: &str) -> bool {
     use std::io::Write;

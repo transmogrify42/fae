@@ -165,14 +165,12 @@ impl App {
     }
 }
 
-/// Each app gets its first answer after `delay`.
-pub async fn accept(listener: UnixListener, mixer: Mixer, delay: Duration) {
+pub async fn accept(listener: UnixListener, mixer: Mixer) {
     loop {
         match listener.accept().await {
             Ok((stream, _)) => {
                 let mixer = mixer.clone();
                 tokio::task::spawn_local(async move {
-                    tokio::time::sleep(delay).await;
                     let number = mixer.all().number();
                     if let Err(reason) = serve(stream, number, &mixer).await
                         && reason.kind() == io::ErrorKind::InvalidData

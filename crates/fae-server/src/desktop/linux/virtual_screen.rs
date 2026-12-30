@@ -6,11 +6,13 @@ use super::clipboard::Clipboard;
 use super::container::Running;
 use super::in_front;
 use super::monitors::{Monitors, Need, Wish};
-use super::nvidia_apps;
+use super::nvidia_apps::{self, wait_for_drawing};
+use super::own_pipewire::{self, OwnPipeWire};
 use super::programs::{self, Program};
 use super::records::Record;
 use super::screen::{Screen, Started};
 use super::sessions::Session;
+use super::sockets::RunFolder;
 use super::stage::Stage;
 use super::streams::Streams;
 use super::surroundings::Surroundings;
@@ -41,6 +43,7 @@ pub struct VirtualScreen {
     app: Option<App>,
     xwayland: Program,
     _surroundings: Surroundings,
+    _pipewire: Option<(OwnPipeWire, RunFolder)>,
     _key: Key,
     stage: Stage,
 }
@@ -57,6 +60,7 @@ impl VirtualScreen {
     ) -> Result<Started> {
         let mut stage = Stage::new(options, viewers, events)?;
         let gpu = &stage.compositor.streams.gpu;
+        let waits_in = gpu.is_nvidia.then_some(&*record.folder);
         let nvidia = gpu.render_node.clone().filter(|_| gpu.is_nvidia);
         // The rest of the driver's programs are in the container, if there is one.
         let nvidia = nvidia.filter(|_| options.container.is_none());
@@ -65,7 +69,7 @@ impl VirtualScreen {
         stage.add_client(ours)?;
 
         let key = Key::create(display, record)?;
-        let mut xwayland = start_xwayland(display, &key.file, theirs, options.size)?;
+        let mut xwayland = start_xwayland(display, &key.file, theirs, options.size, waits_in)?;
         let ready = when_ready(&mut xwayland);
         let (program, mut command) = match &options.container {
             Some(container) => container.choose_program(&options.command),
@@ -73,6 +77,14 @@ impl VirtualScreen {
         };
         prepare_program(&mut command, display, &key.file);
         let (surroundings, controllers) = Surroundings::start(&mut command, record, viewers);
+        let pipewire = match &options.container {
+            Some(_) => Ok(None),
+            None => own_pipewire::beside(&mut command, &record.folder),
+        };
+        let pipewire = pipewire.unwrap_or_else(|reason| {
+            log!("Apps can't play sound with PipeWire: {reason}");
+            None
+        });
         if let Some(node) = nvidia {
             nvidia_apps::prepare(&mut command, &record.folder, &node)?;
         }
@@ -130,6 +142,7 @@ impl VirtualScreen {
             app,
             xwayland,
             _surroundings: surroundings,
+            _pipewire: pipewire,
             _key: key,
             stage,
         };
@@ -208,6 +221,7 @@ fn start_xwayland(
     key: &Path,
     connection: UnixStream,
     size: super::Size,
+    waits_in: Option<&Path>,
 ) -> Result<Program> {
     let mut command = Command::new("Xwayland");
     command
@@ -225,6 +239,9 @@ fn start_xwayland(
         .stdout(Stdio::piped());
     if takes_size() {
         command.args(["-geometry", &format!("{}x{}", size.width, size.height)]);
+    }
+    if let Some(folder) = waits_in {
+        wait_for_drawing(&mut command, folder)?;
     }
     Ok(Program::start(&mut command)?)
 }

@@ -2582,12 +2582,13 @@ Results so far:
       | Server's memory | 324 MB | 384 MB, before the change below | 433 MB |
       | Viewer's CPU | 31% | 53% | 24% |
       | Viewer's memory | 264 MB | 536 MB | 591 MB |
-    - [ ] Why GNOME on X11 started again there isn't known.
+    - [x] GNOME on X11 started again there. NVIDIA's driver doesn't give it the pictures of windows in Xwayland, and GNOME's own way around
+      that ended it when a window changed its size. It gets them now (`docs/GPU-TESTS.md`, number 23).
     - [ ] A key took 51 ms with a GPU and 40 ms without one, and 33 ms with Selkies. On an NVIDIA GPU, it now takes 10 ms with GNOME on
-      Wayland and 31 ms on X11. TigerVNC had 21 ms and Selkies 25 ms there, in one session each.
+      Wayland and on X11. TigerVNC had 21 ms and Selkies 25 ms there, in one session each.
     - [x] A video on a GPU used 51 Mbit/s for a slightly better picture than Selkies made with 5. It is about 10 now.
     - [ ] The goal is to be ahead of the best of the others in each measure, by 20% where that can show, and never behind Selkies.
-    - [ ] A video in GNOME on Wayland has 52 frames per second, not 60 (`docs/GPU-TESTS.md`, number 23).
+    - [x] A video in GNOME on Wayland had 52 frames per second. It has 60 now (`docs/GPU-TESTS.md`, number 23).
     - [ ] The server's CPU load for a video on a GPU is 15%, and 5% with Selkies.
     - [x] In Chrome without a GPU, some blocks changed one or two pictures before or after what was around them: 12 times in 40 seconds
       on a slow line. They were in a canvas, above a video element with what moves, and nothing says exactly when a browser shows

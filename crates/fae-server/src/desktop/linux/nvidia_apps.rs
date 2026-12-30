@@ -1,9 +1,11 @@
 //! Settings for apps that don't work well on NVIDIA without them. They only apply in Fae's
 //! desktops, and nothing in the person's own files changes.
 
+use super::devices::preload;
 use super::programs;
 use std::error::Error;
 use std::fs;
+use std::io;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -65,6 +67,9 @@ pub fn prepare(command: &mut Command, folder: &Path, render_node: &Path) -> Resu
     // From the last desktop with this number.
     let _ = fs::remove_dir_all(&folder);
 
+    fs::create_dir_all(&folder)?;
+    preload(command, &folder.join("pixmaps.so"), fae_xwayland::PIXMAPS)?;
+
     let settings = folder.join("settings");
     let xfce = settings.join("xfce4/xfconf/xfce-perchannel-xml");
     fs::create_dir_all(&xfce)?;
@@ -78,6 +83,12 @@ pub fn prepare(command: &mut Command, folder: &Path, render_node: &Path) -> Resu
         add_first(command, "XDG_DATA_DIRS", menu, DATA_FOLDERS)?;
     }
     Ok(())
+}
+
+/// Has Xwayland wait until the GPU has drawn a picture. GNOME would show the one before now and then.
+/// `command` starts Xwayland, or GNOME, which starts it.
+pub fn wait_for_drawing(command: &mut Command, folder: &Path) -> io::Result<()> {
+    preload(command, &folder.join("xwayland.so"), fae_xwayland::WAIT)
 }
 
 /// Where Linux looks for apps when XDG_DATA_DIRS isn't set.

@@ -102,7 +102,7 @@ impl OwnSession {
 
 /// Stops it even if Fae has no time to do that. It has to be started by Fae's main thread, which
 /// lives as long as Fae.
-fn end_with_fae(command: &mut Command) {
+pub fn end_with_fae(command: &mut Command) {
     let end = || Ok(set_parent_process_death_signal(Some(Signal::TERM))?);
     // SAFETY: it is one system call, which may be made there.
     unsafe { command.pre_exec(end) };

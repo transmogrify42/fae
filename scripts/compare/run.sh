@@ -74,13 +74,13 @@ one() { # PRODUCT WHAT LINK...: in one session
             fi
             # From the top each time. Otherwise the text ends after a few times, and nothing moves.
             # At the viewer, as a person does. GNOME on Wayland also ignores a wheel that a program in the desktop turns.
-            wheel=; [ $what = scroll ] && { v xdotool mousemove 900 700 click --repeat 600 --delay 5 4; sleep 1; v bash wheel.sh $p 9>&- & wheel=$!; sleep 1; }
+            wheel=; [ $what = scroll ] && { v xdotool mousemove 900 700 click --repeat 600 --delay 5 4; sleep 1; v bash wheel.sh 9>&- & wheel=$!; sleep 1; }
             sent=$(bytes) since=$(date +%s.%N)
             python3 use.py $seconds $id >$T/use &
             if [ $what = letter ]; then m=$(v timeout 400 $T/probe keys $keys | sed -E 's/slow key [0-9]+: [0-9]+ ms, //g'); else m=$(v $T/probe $what $seconds); fi
             wait $!
             # The loop, and what it runs just now.
-            [ -z "$wheel" ] || { pkill -u $(id -u) -f '^(bash wheel.sh|xdotool) '; wait $wheel; } 2>/dev/null
+            [ -z "$wheel" ] || { pkill -u $(id -u) -f '^(bash wheel.sh|xdotool )'; wait $wheel; } 2>/dev/null
             data=$(echo "$sent $(bytes) $since $(date +%s.%N)" | awk '{ printf "%.2f Mbit/s", ($2 - $1) * 8 / 1e6 / ($4 - $3) }')
             [ $link = bad ] && [ $what != letter ] && m=$(python3 recovery.py <<<"$m")
             say "$mode|$link|$p|$work|$m|$data|$(cat $T/use)"

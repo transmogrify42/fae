@@ -31,11 +31,6 @@ impl Session {
         })
     }
 
-    /// The same desktop for Wayland. None if it isn't installed.
-    pub fn for_wayland(&self) -> Option<Self> {
-        like(self, read_all("wayland-sessions", true))
-    }
-
     /// The kinds that the person has to choose from: the names of their files, and what people call
     /// them. None if one is running, if it was asked before, or if there is only one.
     pub fn choices() -> Vec<(String, String)> {
@@ -147,17 +142,6 @@ fn chosen() -> Option<String> {
 fn first_of(sessions: Vec<Session>, chosen: Option<&str>) -> Option<Session> {
     let mut sessions = sessions.into_iter();
     sessions.find(|session| Some(session.id.as_str()) == chosen)
-}
-
-/// The one that is the same desktop, and best also the same variant of it.
-fn like(session: &Session, all: Vec<Session>) -> Option<Session> {
-    let same = all
-        .into_iter()
-        .filter(|one| one.family() == session.family());
-    same.min_by_key(|one| {
-        let is_other = one.desktop_names != session.desktop_names;
-        (is_other, one.id.len(), one.id.clone())
-    })
 }
 
 /// All that are installed. Those like `current` come first.
@@ -326,25 +310,6 @@ mod tests {
         };
         assert_eq!(ids(None), ["xfce", "gnome-xorg", "ubuntu"]);
         assert_eq!(ids(Some("ubuntu"))[0], "ubuntu");
-    }
-
-    #[test]
-    fn finds_the_same_desktop_for_wayland() {
-        let session = |id: &str, names: &str, is_wayland| {
-            let text = format!("[Desktop Entry]\nExec=gnome-session\nDesktopNames={names}\n");
-            parse(id, &text, is_wayland).unwrap()
-        };
-        let all = || {
-            vec![
-                session("kde", "KDE", true),
-                session("gnome", "GNOME", true),
-                session("ubuntu-wayland", "ubuntu;GNOME", true),
-                session("ubuntu", "ubuntu;GNOME", true),
-            ]
-        };
-        let found = like(&session("ubuntu-xorg", "ubuntu;GNOME", false), all());
-        assert_eq!(found.unwrap().id, "ubuntu");
-        assert_eq!(like(&session("xfce", "XFCE", false), all()), None);
     }
 
     #[test]

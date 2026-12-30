@@ -4,6 +4,7 @@
 mod app;
 mod describe;
 mod format;
+mod piped;
 mod recording;
 mod speakers;
 mod stream;
@@ -24,23 +25,11 @@ use std::path::Path;
 use std::rc::Rc;
 use std::time::Duration;
 use stream::Stream;
-use tokio::net::UnixListener;
 use tokio::sync::Notify;
 use tokio::time::MissedTickBehavior;
 
 /// How long one packet is.
 const TICK: Duration = Duration::from_micros(FRAME as u64 * 1_000_000 / RATE as u64);
-
-/// The way in for PipeWire, in the same folder.
-const FOR_PIPEWIRE: &str = "sound-for-pipewire";
-/// PipeWire 1.0 opens its speakers and speaks to the sound server at the same time, from two threads.
-/// If the answer comes too early, both can go round in circles for ever.
-const PIPEWIRE_TAKES: Duration = Duration::from_secs(1);
-
-/// What PipeWire needs in PULSE_SERVER, for the sound of the desktop with this folder.
-pub fn server_for_pipewire(folder: &Path) -> String {
-    format!("unix:{}", folder.join(FOR_PIPEWIRE).display())
-}
 
 /// Serves the apps until it is dropped.
 pub struct Sound(Served);
@@ -49,19 +38,15 @@ impl Sound {
     /// `folder` is one that only this person can open.
     pub fn start(folder: &Path, viewers: Viewers) -> io::Result<Self> {
         let packets = Packets::new(viewers.clone()).map_err(io::Error::other)?;
-        let for_pipewire = folder.join(FOR_PIPEWIRE);
+        let from_pipewire = piped::open(folder);
         let serve = |listener| async move {
             let mixer = Mixer::default();
-            let _ = std::fs::remove_file(&for_pipewire);
-            match UnixListener::bind(&for_pipewire) {
-                Ok(later) => {
-                    let accept = app::accept(later, mixer.clone(), PIPEWIRE_TAKES);
-                    tokio::task::spawn_local(accept);
-                }
+            match from_pipewire.and_then(piped::listen_to) {
+                Ok(pipe) => drop(tokio::task::spawn_local(piped::listen(pipe, mixer.clone()))),
                 Err(reason) => log!("Apps can't play sound with PipeWire: {reason}"),
             }
             tokio::task::spawn_local(mixer.clone().play(viewers, packets));
-            app::accept(listener, mixer, Duration::ZERO).await;
+            app::accept(listener, mixer).await;
         };
         Served::start(folder, "sound", serve).map(Self)
     }
@@ -84,6 +69,8 @@ struct All {
     apps: BTreeMap<u32, App>,
     streams: BTreeMap<u32, Stream>,
     recordings: BTreeMap<u32, Recording>,
+    /// All that comes through PipeWire.
+    piped: Stream,
     /// The next number for an app or a stream.
     next: u32,
     speakers: Loudness,
@@ -128,6 +115,7 @@ impl Default for All {
             apps: BTreeMap::new(),
             streams: BTreeMap::new(),
             recordings: BTreeMap::new(),
+            piped: piped::stream(),
             next: 1,
             speakers: Loudness::default(),
             microphone: Loudness::default(),
@@ -182,8 +170,8 @@ impl All {
     }
 
     fn is_active(&self) -> bool {
-        self.streams.values().any(Stream::is_active)
-            || self.recordings.values().any(|own| !own.is_corked)
+        let mut streams = self.streams.values().chain([&self.piped]);
+        streams.any(Stream::is_active) || self.recordings.values().any(|own| !own.is_corked)
     }
 
     /// The app that needs the microphone. Empty if none does.
@@ -233,6 +221,7 @@ impl All {
                 app.tell(&Command::Request(Request { channel, length }));
             }
         }
+        self.piped.play(sound);
         self.speakers.apply(sound);
     }
 
