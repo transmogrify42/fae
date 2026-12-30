@@ -60,7 +60,7 @@ watermarks, Vulkan Video and H.265 ran on December 25. Next:
     | Server's CPU | 2% | 31% | 14% | 42% |
     | Viewer's CPU | 2% | 30% | 44% | 53% |
 
-    GNOME 40 (Rocky Linux 9), 42 (Ubuntu 22.04), 43 (Debian 12) and 48 (Debian 13) also ran on X11 on this GPU in containers: 200 fast changes of
+    GNOME 40 (Rocky Linux 9), 42 (Ubuntu 22.04), 43 (Debian 12), 44, 45 and 47 (Fedora) and 48 (Debian 13) also ran on X11 on this GPU in containers: 200 fast changes of
     LibreOffice's size, the overview and four more starts of LibreOffice, and GNOME lived on each time. Speed was only measured with 46.
     GNOME 40 doesn't start for an account that lingers but isn't signed in. That has nothing to do with the GPU.
 
@@ -77,8 +77,9 @@ watermarks, Vulkan Video and H.265 ran on December 25. Next:
     - The same with GNOME 47: 60 frames per second, no step back in five readings.
     - GNOME 40 to 45 don't work in Fae on Wayland, each tried in a container. 40 lacks a call that Fae needs, 42 and 43 give no picture with a
       GPU, 44 and 45 end when the picture starts, and 45 does so in its own code for the mouse and keyboard. Fae says now that it needs 46, and
-      that X11 is there for older ones. 40, 42 and 43 (Debian 12) work on X11 on this GPU. 44 and 45 aren't tested there. No system that is
-      still supported has them.
+      that X11 is there for older ones. 40 and 42 to 45 work on X11 on this GPU.
+    - Without the driver's fences, as with an older one, Xwayland waits for the GPU: 60 frames per second and no step back in five readings
+      each on X11 and on Wayland with GNOME 46. Older versions of Linux take the same way, but weren't tried.
     - Without the GPU's entries in `/run/udev`, `tags` included, as in a container, GNOME finds no GPU. The pictures then come through the
       main memory: 48% CPU instead of 35%, and 14 ms for a key.
 
