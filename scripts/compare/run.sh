@@ -35,6 +35,8 @@ fresh() { # A new container, because some products don't start well a second tim
     docker cp -q link.sh $name:/usr/local/bin/link.sh
     if [ "$mode" = gpu ]; then
         for library in gbm xcb xlib; do docker cp -q -L /usr/lib/x86_64-linux-gnu/libnvidia-egl-$library.so.1 $name:/usr/lib/x86_64-linux-gnu/; done
+        # GNOME on Wayland finds the GPU in this list. The container doesn't get to see the computer's disks and other devices.
+        (cd /run/udev && tar --force-local -c data/c226:*) | docker exec -i $name sh -c 'mkdir -p /run/udev && tar -C /run/udev -x --no-same-owner && touch /run/udev/control'
         docker cp -q gpu.sh $name:/usr/local/bin/gpu.sh
         root gpu.sh
     fi
