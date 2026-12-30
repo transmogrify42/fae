@@ -162,6 +162,22 @@ __attribute__((visibility("default"))) void *eglGetProcAddress(const char *name)
     return found;
 }
 
+// GNOME 3.32, as in Rocky Linux 8, looks for a name that only packages for developers have, and doesn't
+// start without it. Any program may call this, also one that has GLib only for itself.
+__attribute__((visibility("default"))) void *g_module_open(const char *name, int how) {
+    static void *(*open)(const char *, int);
+    if (!open)
+        open = dlsym(RTLD_NEXT, "g_module_open");
+    if (!open) {
+        void *library = dlopen("libgmodule-2.0.so.0", RTLD_LAZY | RTLD_NOLOAD);
+        open = library ? dlsym(library, "g_module_open") : NULL;
+    }
+    void *found = open ? open(name, how) : NULL;
+    if (!found && open && name && is_gnome() && strcmp(name, "libGLESv2.so") == 0)
+        found = open("libGLESv2.so.2", how);
+    return found;
+}
+
 // The driver's library shows what GNOME has drawn with this. Xwayland would keep it until the next beat of
 // a screen that isn't there, for up to a 60th of a second. Fae has its own rhythm.
 __attribute__((visibility("default"))) cookie
