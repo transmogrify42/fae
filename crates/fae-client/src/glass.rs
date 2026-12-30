@@ -17,7 +17,7 @@ pub struct Pane {
 }
 
 /// How strong the blur is, in points.
-const BLUR: f32 = 44.0;
+const BLUR: f32 = 28.0;
 
 pub struct Glass {
     blur: wgpu::RenderPipeline,

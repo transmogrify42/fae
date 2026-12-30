@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ago, matches, wordsOf } from "../src/cards.ts";
-import { type Card, Desk, History, type Shelf, type Wanted } from "../src/clippings.ts";
+import { type Card, Desk, History, NOW, type Shelf, type Wanted, withNow } from "../src/clippings.ts";
 import { bodyOf, type Face, thingsOf } from "../src/face.ts";
 
 const NOTHING = new Uint8Array();
@@ -86,4 +86,12 @@ test("cards leave a group that is deleted, and stay in the others", async () => 
   assert.ok(history.cards[0]!.isKept);
   await history.deleteGroup("y");
   assert.ok(!history.cards[0]!.isKept);
+});
+
+test("what is on the clipboard goes first, and only once", () => {
+  const all = [card("1", "apple"), card("2", "banana")];
+  const ids = (now?: Card) => withNow(all, now).map(({ id }) => id);
+  assert.deepEqual(ids(), ["1", "2"]);
+  assert.deepEqual(ids(card(NOW, "cherry")), [NOW, "1", "2"]);
+  assert.deepEqual(ids(card(NOW, "banana")), ["2", "1"]);
 });

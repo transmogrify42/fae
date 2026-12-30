@@ -22,6 +22,10 @@ pub enum Change {
     Copied(u64, Source, Vec<u8>),
     /// An app in the desktop has pasted what it was offered with this number.
     Pasted(u64),
+    /// Someone opens their history, which shows what is on the clipboard now.
+    Shown,
+    /// They paste that.
+    PasteOwn,
     /// Someone pastes this from their history.
     Paste(Things),
 }
@@ -74,15 +78,13 @@ impl Clipboard {
                     self.coming.clear();
                     self.offer();
                 }
-                Change::Returned => {
-                    let Some(system) = &mut self.system else {
-                        continue;
-                    };
-                    if let Some(things) = system.look() {
-                        self.stays_out = system.has_secret();
-                        self.offered = things;
-                        self.offer();
-                    }
+                Change::Returned => self.look(),
+                Change::Shown => {
+                    self.look();
+                    let is_open = !self.stays_out && !self.offered.is_empty();
+                    let now = is_open.then(|| self.offered.clone());
+                    // This only fails after the window has closed.
+                    let _ = self.history.send(history::Change::Now(now));
                 }
                 Change::Heard(message) => {
                     if let Ok(Some(ToClient::Copied(what))) = message.to_client() {
@@ -98,14 +100,32 @@ impl Clipboard {
                     }
                 }
                 Change::Paste(things) => {
-                    self.number += 1;
-                    let kinds = things.iter().map(|(kind, _)| *kind).collect();
                     (self.offered, self.stays_out) = (things, true);
-                    let number = self.number;
-                    history::say(&self.remote, &Wanted::PasteOffer { number, kinds }, &[]);
+                    self.paste();
                 }
+                Change::PasteOwn => self.paste(),
             }
         }
+    }
+
+    fn look(&mut self) {
+        if let Some(system) = &mut self.system
+            && let Some(things) = system.look()
+        {
+            self.stays_out = system.has_secret();
+            self.offered = things;
+            self.offer();
+        }
+    }
+
+    fn paste(&mut self) {
+        self.number += 1;
+        let wanted = Wanted::PasteOffer {
+            number: self.number,
+            kinds: self.offered.iter().map(|(kind, _)| *kind).collect(),
+            is_new: !self.stays_out,
+        };
+        history::say(&self.remote, &wanted, &[]);
     }
 
     fn say(&self, what: Said) {

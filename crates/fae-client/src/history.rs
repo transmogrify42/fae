@@ -30,6 +30,10 @@ const NEXT: usize = 60;
 const LOST: &str = "The connection was lost";
 const GONE: &str = "This card is gone";
 
+/// The id of what is on this computer's clipboard. It only gets another one once it is pasted,
+/// because the desktop has no business with it before.
+pub const NOW: &str = "now";
+
 pub enum Change {
     /// The connection is new, so nothing that was asked before has an answer.
     Connected,
@@ -38,6 +42,8 @@ pub enum Change {
     Told(Told, Vec<u8>),
     /// Something that was copied or pasted, for a history that this client collects.
     Collect(Things, Source, Vec<u8>),
+    /// What is on this computer's clipboard, for someone who has opened the history.
+    Now(Option<Things>),
     Wish(Wish),
 }
 
@@ -78,6 +84,9 @@ pub enum Wish {
 pub enum News {
     State(State),
     Cards(Arc<Cards>),
+    /// What is on this computer's clipboard. The history doesn't have it yet, or has it from
+    /// before.
+    Now(Option<Arc<Card>>),
     /// The whole text of a card, with its look.
     Editing(String, Rich),
     Problem(String),
@@ -590,6 +599,10 @@ impl History {
                 Change::Told(Told::Changed, _) if self.is_seen => self.refresh(),
                 Change::Told(..) => Ok(()),
                 Change::Collect(things, source, icon) => self.collect(things, source, icon),
+                Change::Now(things) => {
+                    (self.tell)(News::Now(things.map(|things| Arc::new(card_of(&things)))));
+                    Ok(())
+                }
                 Change::Wish(wish) => self.fulfil(wish),
             };
             if let Err(reason) = done {
@@ -641,6 +654,11 @@ impl History {
             return self.turn(!is_sealed);
         }
         Ok(())
+    }
+
+    fn tell_clipboard(&self, change: clipboard::Change) {
+        // This only fails after the window has closed.
+        let _ = self.clipboard.send(change);
     }
 
     fn tell_state(&self) {
@@ -856,11 +874,15 @@ impl History {
                 if !is_seen {
                     return Ok(());
                 }
+                self.tell_clipboard(clipboard::Change::Shown);
+            }
+            Wish::Paste(id) if id == NOW => {
+                self.tell_clipboard(clipboard::Change::PasteOwn);
+                return Ok(());
             }
             Wish::Paste(id) if self.state.is_here || self.key.is_some() => {
                 let things = self.things(&id)?;
-                // This only fails after the window has closed.
-                let _ = self.clipboard.send(clipboard::Change::Paste(things));
+                self.tell_clipboard(clipboard::Change::Paste(things));
                 return Ok(());
             }
             Wish::Paste(id) => return self.desk.ask(&Wanted::Paste { id }, &[]).map(drop),
@@ -950,6 +972,18 @@ impl History {
         };
         self.place().save(&clipping, &face, None)
     }
+}
+
+/// Something that is only on this computer's clipboard.
+fn card_of(things: &Things) -> Card {
+    let clipping = Clipping {
+        id: NOW.into(),
+        at: fae_clippings::now(),
+        kinds: things.iter().map(|(kind, _)| *kind).collect(),
+        ..Clipping::default()
+    };
+    let face = Face::new(things, Source::default());
+    Card { clipping, face }
 }
 
 /// Its text, with its look if it has one.

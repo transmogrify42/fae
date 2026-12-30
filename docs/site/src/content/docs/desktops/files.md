@@ -37,7 +37,7 @@ Copying something new normally replaces whatever was copied before. Fae keeps th
 
 ![The clipboard history at the bottom of the window, with cards for a paragraph, a command, a table, a link and a picture.](../../../assets/clipboard.webp)
 
-Each card is something that was copied, with the newest first. Clicking a card pastes it into the program in front, and typing searches for an older one. All virtual desktops on the same server share the history, so a table copied in one can be pasted into another.
+The first card is what is on the clipboard now, even if it was copied on the local computer. A browser asks for permission to show that one. Firefox and Safari leave it out, because they don't allow it. The other cards are earlier copies, with the newest first. Clicking a card pastes it into the program in front, and typing searches for an older one. All virtual desktops on the same server share the history, so a table copied in one can be pasted into another.
 
 Cards disappear after 30 days, or earlier once there are 1,000 of them or they take up 512 MB. To keep something for longer, such as a command that is needed every week, right-click its card and put it into a group. Groups appear at the top of the history, where **+** adds a new one, and their cards stay until they are deleted. The same menu edits and deletes cards.
 

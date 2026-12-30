@@ -20,7 +20,7 @@ import { Camera } from "./camera.ts";
 import { Chat } from "./chat.ts";
 import { Clipboard, isPaste } from "./clipboard.ts";
 import { ClipboardSettings } from "./clipboard-settings.ts";
-import { Desk, type Told } from "./clippings.ts";
+import { Desk, NOW, type Told } from "./clippings.ts";
 import { Files } from "./files.ts";
 import { Form, type Other } from "./form.ts";
 import { Gamepads } from "./gamepads.ts";
@@ -372,7 +372,19 @@ for (const button of toFiles) {
 const strip = new Strip();
 strip.onClose = takeKeyboard;
 strip.onProblem = say;
-strip.onPaste = (card) => ask(() => keeping.paste(card, (things) => offer(things, true)));
+/** What is on this computer's clipboard, while the strip shows that. */
+let copiedHere: Blob[] = [];
+strip.onOpen = () =>
+  ask(async () => {
+    copiedHere = await clipboard.look();
+    if (copiedHere.length > 0) {
+      strip.showNow(await keeping.cardOf(copiedHere));
+    }
+  });
+strip.onPaste = (card) =>
+  card.id === NOW
+    ? offer(copiedHere, "now")
+    : ask(() => keeping.paste(card, (things) => offer(things, "from history")));
 const desk = new Desk((about, data) => tell({ does: "clippings", about: JSON.stringify(about), data }));
 const keeping = new Keeping(desk);
 const clipboardSettings = new ClipboardSettings(keeping);
@@ -397,15 +409,16 @@ function ask(what: () => Promise<unknown> | undefined): void {
 /** How many things the desktop was offered. */
 let offers = 0;
 
-/** The desktop can have these if an app there pastes. */
-function offer(things: Blob[], isFromHistory: boolean): void {
+/** The desktop can have these if an app there pastes, or pastes them itself. */
+function offer(things: Blob[], pastes?: "now" | "from history"): void {
   const number = ++offers;
-  tell({ does: "offer", things, number, pastes: isFromHistory });
-  if (isFromHistory) {
-    const kinds = things.map(({ type }) => KINDS.find((kind) => TYPES[kind] === type)!);
-    desk.say({ does: "pasteOffer", number, kinds });
-  } else {
+  tell({ does: "offer", things, number, pastes: pastes !== undefined });
+  if (pastes !== "from history") {
     keeping.offered(number, things);
+  }
+  if (pastes) {
+    const kinds = things.map(({ type }) => KINDS.find((kind) => TYPES[kind] === type)!);
+    desk.say({ does: "pasteOffer", number, kinds, isNew: pastes === "now" });
   }
 }
 
@@ -1344,7 +1357,7 @@ addEventListener("paste", (event) => {
     event.preventDefault();
     const things = clipboard.pasted(event);
     if (things.length > 0) {
-      offer(things, false);
+      offer(things);
     }
   }
 });

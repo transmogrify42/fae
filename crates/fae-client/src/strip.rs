@@ -2,7 +2,7 @@
 //! has the keyboard, so typing searches, and the arrow keys go from card to card.
 
 use crate::glass::Pane;
-use crate::history::{Card, Cards, Group, News, State, Wish};
+use crate::history::{Card, Cards, Group, NOW, News, State, Wish};
 use crate::styled::{Mark, Styled};
 use crate::typefaces::Typefaces;
 use crate::ui::{Icon, bold, opaque};
@@ -71,6 +71,7 @@ const NEUTRAL: Color32 = Color32::from_rgb(0x3d, 0x40, 0x48);
 const MAIN: Color32 = Color32::from_rgb(0x0a, 0x6c, 0xff);
 
 struct Colors {
+    /// Labels stay readable over black and over white.
     glass: Color32,
     /// Where nothing blurs what is behind.
     solid: Color32,
@@ -91,7 +92,7 @@ impl Colors {
         let clear = Color32::from_rgba_unmultiplied;
         if context.global_style().visuals.dark_mode {
             Self {
-                glass: clear(20, 16, 27, 189),
+                glass: clear(20, 16, 27, 143),
                 solid: opaque(0x26252c),
                 paper: opaque(0x26252c),
                 text: opaque(0xf7f5fa),
@@ -105,7 +106,7 @@ impl Colors {
             }
         } else {
             Self {
-                glass: clear(250, 246, 252, 168),
+                glass: clear(250, 246, 252, 128),
                 solid: Color32::WHITE,
                 paper: Color32::WHITE,
                 text: opaque(0x17141b),
@@ -125,6 +126,8 @@ impl Colors {
 pub struct Strip {
     pub state: State,
     cards: Arc<Cards>,
+    /// What is on this computer's clipboard.
+    now: Option<Arc<Card>>,
     /// What to do, for the thread that has the history.
     pub wishes: Vec<Wish>,
     /// What this looks like behind everything that egui draws.
@@ -199,6 +202,7 @@ struct Ink<'a> {
 
 impl Strip {
     pub fn open(&mut self) {
+        self.now = None;
         self.group.clear();
         self.stop_searching();
         self.wishes.push(Wish::Look(true));
@@ -225,6 +229,10 @@ impl Strip {
             }
             News::Cards(cards) => {
                 self.cards = cards;
+                self.find(false);
+            }
+            News::Now(card) => {
+                self.now = card;
                 self.find(false);
             }
             News::Editing(id, rich) => {
@@ -274,7 +282,10 @@ impl Strip {
                 matches(&card.face, &words)
             }
         };
-        self.shown = self.cards.all.iter().filter(is_wanted).cloned().collect();
+        self.shown = with_now(&self.cards.all, self.now.as_ref())
+            .filter(is_wanted)
+            .cloned()
+            .collect();
         let is_there = |card: &Arc<Card>| card.clipping.id == self.chosen;
         self.has_chosen &= !starts_over;
         // What comes while they look goes first, unless they have gone to another one.
@@ -316,6 +327,8 @@ impl Strip {
                 }
                 self.open_group(id);
             }
+            // It isn't in the history.
+            Act::Delete(id) if id == NOW => {}
             Act::Delete(id) => {
                 let at = self.shown.iter().position(|card| card.clipping.id == id);
                 let others = at.map(|at| (self.shown.get(at + 1), at.checked_sub(1)));
@@ -1050,6 +1063,9 @@ impl Strip {
     fn items_for(&self, card: &Card) -> Vec<Item> {
         let id = &card.clipping.id;
         let mut items = vec![Item::new("Paste", Act::Paste(id.clone()))];
+        if id == NOW {
+            return items;
+        }
         if !card.face.text.is_empty() {
             items.push(Item::new("Edit", Act::Edit(id.clone())));
         }
@@ -1894,6 +1910,22 @@ fn matches(face: &Face, words: &[String]) -> bool {
     words.iter().all(|word| all.contains(word))
 }
 
+/// What is on the clipboard now goes first. If the history has it already, that is this card.
+fn with_now<'a>(
+    all: &'a [Arc<Card>],
+    now: Option<&'a Arc<Card>>,
+) -> impl Iterator<Item = &'a Arc<Card>> {
+    let is_same = |one: &Arc<Card>, now: &Arc<Card>| {
+        let (one, now) = (&one.face, &now.face);
+        one.text == now.text && one.picture == now.picture && one.parts == now.parts
+    };
+    let place = now.and_then(|now| all.iter().position(|one| is_same(one, now)));
+    let first = place.map(|place| &all[place]).or(now);
+    let rest = all.iter().enumerate();
+    let rest = rest.filter(move |(at, _)| Some(*at) != place);
+    first.into_iter().chain(rest.map(|(_, card)| card))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1909,6 +1941,31 @@ mod tests {
         assert_eq!(ago(now - 26 * hour, now), "yesterday");
         assert_eq!(ago(now - 8 * 24 * hour, now), "last week");
         assert_eq!(ago(now - 70 * 24 * hour, now), "2 months ago");
+    }
+
+    #[test]
+    fn the_clipboard_goes_first_and_only_once() {
+        let card = |id: &str, text: &str| {
+            let clipping = fae_protocol::Clipping {
+                id: id.into(),
+                ..Default::default()
+            };
+            let face = Face {
+                text: text.into(),
+                ..Face::default()
+            };
+            Arc::new(Card { clipping, face })
+        };
+        let all = [card("1", "apple"), card("2", "banana")];
+        let ids = |now: Option<Arc<Card>>| {
+            let shown = with_now(&all, now.as_ref());
+            shown
+                .map(|card| card.clipping.id.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ids(None), ["1", "2"]);
+        assert_eq!(ids(Some(card(NOW, "cherry"))), [NOW, "1", "2"]);
+        assert_eq!(ids(Some(card(NOW, "banana"))), ["2", "1"]);
     }
 
     #[test]

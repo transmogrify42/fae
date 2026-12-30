@@ -2351,6 +2351,8 @@ Results so far:
   - Done: cards with text, rich text, tables, code, links and pictures, and the desktop, program and time they came from. Pasting,
     searching, groups, editing, and settings. Nothing in a card is ever fetched. A card that nobody edited is pasted as it was copied.
   - Cards are in Fae's typefaces, or in the one that the text was copied in, if the computer that shows them has it.
+  - What is on the clipboard now is the first card, also if it was copied on the person's own computer. The desktop only gets that, and
+    the history only keeps it, once they paste it. Of the browsers, only those based on Chromium can show it, after asking once.
   - It keeps what someone copies in a desktop, and what they paste into it. In a shared desktop, a copy belongs to who typed or
     clicked last, and only if they may copy out. What a password manager marks as secret is left out.
   - It is on the server, one for all desktops of an account, or on the person's computer or in their browser. Guests only have the

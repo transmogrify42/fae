@@ -90,6 +90,7 @@ pub enum Change {
     Paste {
         by: u64,
         what: Copying,
+        is_noted: bool,
         done: oneshot::Sender<bool>,
     },
     Part {
@@ -165,11 +166,17 @@ impl Clipboard {
         }
     }
 
-    /// The same for something from a history that they paste now. Returns whether a terminal is in
-    /// front, or none if this didn't work.
-    pub async fn paste(&self, by: u64, what: Copying) -> Option<bool> {
+    /// The same for something that they paste now. `is_new` if it isn't from their history. Returns
+    /// whether a terminal is in front, or none if this didn't work.
+    pub async fn paste(&self, by: u64, what: Copying, is_new: bool) -> Option<bool> {
         let (done, is_done) = oneshot::channel();
-        self.0.send(Change::Paste { by, what, done }).ok()?;
+        let paste = Change::Paste {
+            by,
+            what,
+            is_noted: !is_new,
+            done,
+        };
+        self.0.send(paste).ok()?;
         tokio::time::timeout(PATIENCE, is_done).await.ok()?.ok()
     }
 
@@ -286,9 +293,14 @@ impl App {
                 let _ = done.send(());
                 Ok(())
             }
-            Change::Paste { by, what, done } => {
+            Change::Paste {
+                by,
+                what,
+                is_noted,
+                done,
+            } => {
                 let in_terminal = self.in_front.now().kind == TERMINAL;
-                self.own(Pasting::new(by, what, true))?;
+                self.own(Pasting::new(by, what, is_noted).chosen())?;
                 if in_terminal {
                     // Some paste what was selected last instead.
                     self.take(AtomEnum::PRIMARY.into())?;

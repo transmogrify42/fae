@@ -262,10 +262,15 @@ impl Work {
         wanted: Wanted,
         data: &[u8],
     ) -> Result<Option<Told>, String> {
-        if let Wanted::PasteOffer { number, kinds } = wanted {
+        if let Wanted::PasteOffer {
+            number,
+            kinds,
+            is_new,
+        } = wanted
+        {
             let kinds = self.viewers.may_offer(self.id, kinds);
             if !kinds.is_empty() {
-                self.paste(Copying::Offer(number, kinds));
+                self.paste(Copying::Offer(number, kinds), is_new);
             }
             return Ok(None);
         }
@@ -417,7 +422,7 @@ impl Work {
                     for (kind, data) in &things {
                         self.viewers.has_pasted(self.id, *kind, data.len());
                     }
-                    self.paste(Copying::Things(things));
+                    self.paste(Copying::Things(things), false);
                 }
                 has_changed = false;
             }
@@ -461,8 +466,8 @@ impl Work {
     }
 
     /// Puts it on the desktop's clipboard, and presses the keys for that.
-    fn paste(&self, what: Copying) {
-        let pasting = self.clipboard.paste(self.id, what);
+    fn paste(&self, what: Copying, is_new: bool) {
+        let pasting = self.clipboard.paste(self.id, what, is_new);
         let Some(in_terminal) = Handle::current().block_on(pasting) else {
             return;
         };

@@ -23,6 +23,21 @@ export type Clipping = {
 
 type Target = "open" | "sealed" | "next";
 
+/** The id of what is on this computer's clipboard. It only gets another one once it is pasted, because the
+ * desktop has no business with it before. */
+export const NOW = "now";
+
+/** What is on the clipboard now goes first. If the history has it already, that is this card. */
+export function withNow(all: Card[], now: Card | undefined): Card[] {
+  if (!now) {
+    return all;
+  }
+  const { text, picture } = now.face;
+  const isSame = ({ face }: Card): boolean => face.text === text && face.picture?.jpeg === picture?.jpeg;
+  const first = all.find(isSame) ?? now;
+  return [first, ...all.filter((card) => card !== first)];
+}
+
 /** A device or a certificate that can open a sealed history. */
 export type Holder = {
   id: string;
@@ -54,7 +69,7 @@ export type Wanted =
   | { does: "begin"; isSealed: boolean; holders: Holder[] }
   | { does: "ask" | "hold"; holder: Holder }
   | { does: "paste"; id: string }
-  | { does: "pasteOffer"; number: number; kinds: Kind[] };
+  | { does: "pasteOffer"; number: number; kinds: Kind[]; isNew: boolean };
 
 type Answer =
   | { tells: "list"; clippings: Clipping[]; groups: string[]; holders: Holder[] }

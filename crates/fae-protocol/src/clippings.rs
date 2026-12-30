@@ -197,6 +197,9 @@ pub enum Wanted {
     PasteOffer {
         number: u64,
         kinds: Vec<Kind>,
+        /// It isn't in the history yet, and belongs there.
+        #[serde(default)]
+        is_new: bool,
     },
     /// What this client offers next is a password or the like, which doesn't belong in a history.
     Secret {

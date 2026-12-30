@@ -4007,7 +4007,8 @@ main fieldset {
  * the page and can't be seen, so that a click next to the strip closes it.
  */
 #strip {
-  --glass: light-dark(rgb(250 246 252 / 0.66), rgb(20 16 27 / 0.74));
+  /* Labels stay readable over black and over white. */
+  --glass: light-dark(rgb(250 246 252 / 0.5), rgb(20 16 27 / 0.56));
   --paper: light-dark(#fff, #26252c);
   --text: light-dark(#17141b, #f7f5fa);
   /* Softer, for longer text on paper. */
@@ -4073,7 +4074,7 @@ main fieldset {
   > form,
   > .menu {
     background: var(--glass);
-    backdrop-filter: blur(2.75rem) saturate(1.7);
+    backdrop-filter: blur(1.75rem) saturate(1.7);
     box-shadow:
       inset 0 0 0 1px var(--rim),
       0 1.5rem 5rem rgb(10 0 30 / 0.45);
@@ -4777,7 +4778,7 @@ main fieldset {
   width: 40rem;
   padding: 2rem;
   background: light-dark(rgb(250 246 252 / 0.84), rgb(28 22 38 / 0.8));
-  backdrop-filter: blur(2.75rem) saturate(1.7);
+  backdrop-filter: blur(1.75rem) saturate(1.7);
   border-radius: 2.25rem;
 
   &[open] {

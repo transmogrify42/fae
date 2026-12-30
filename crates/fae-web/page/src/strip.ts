@@ -2,7 +2,7 @@
 // keyboard, so typing searches, and the arrow keys go from card to card.
 
 import { about, draw, matches, wordsOf } from "./cards.ts";
-import { type Card, fresh, type Group, type History } from "./clippings.ts";
+import { type Card, fresh, type Group, type History, NOW, withNow } from "./clippings.ts";
 import type { State } from "./keeping.ts";
 import { faceOf, readText, type Thing } from "./face.ts";
 import * as rich from "./rich.ts";
@@ -46,6 +46,9 @@ export class Strip {
   /** The group whose name is being written. */
   #naming: string | undefined;
   #editing: Card | undefined;
+  /** What is on this computer's clipboard. */
+  #now: Card | undefined;
+  onOpen = (): void => {};
   onPaste = (_card: Card): void => {};
   onProblem = (_text: string): void => {};
   onClose = (): void => {};
@@ -62,6 +65,12 @@ export class Strip {
       this.#window.classList.toggle("searches", this.#search.value !== "");
       this.#count = SOME;
       this.#show(true);
+    });
+    // The place to search keeps the keyboard.
+    this.#find("section").addEventListener("mousedown", (event) => {
+      if (!(event.target as Element).closest("button, input")) {
+        event.preventDefault();
+      }
     });
     this.#cards.addEventListener("click", (event) => {
       const card = this.#cardAt(event.target);
@@ -180,11 +189,21 @@ export class Strip {
     this.#group = "";
     this.#count = SOME;
     this.#chosen = "";
+    this.#now = undefined;
     this.#cards.scrollLeft = 0;
     this.#show(true);
     this.#window.showModal();
     this.#search.focus();
     this.refresh();
+    this.onOpen();
+  }
+
+  /** What is on this computer's clipboard, once the browser has said that. */
+  showNow(card: Card): void {
+    this.#now = card;
+    if (this.isOpen) {
+      this.#show(false);
+    }
   }
 
   close(): void {
@@ -304,6 +323,9 @@ export class Strip {
   }
 
   #delete(card: Card): void {
+    if (card.id === NOW) {
+      return;
+    }
     const at = this.#shown.indexOf(card);
     this.#chosen = (this.#shown[at + 1] ?? this.#shown[at - 1])?.id ?? "";
     this.#try(this.#history?.delete(card));
@@ -312,7 +334,7 @@ export class Strip {
   /** Finds out what to show. `startsOver` chooses the first card again. */
   #show(startsOver: boolean): void {
     const words = wordsOf(this.#search.value);
-    const all = this.#history?.cards ?? [];
+    const all = withNow(this.#history?.cards ?? [], this.#now);
     if (this.#group !== "" && !this.#history?.groups.has(this.#group)) {
       this.#group = "";
     }
@@ -459,6 +481,9 @@ export class Strip {
 
   #itemsFor(card: Card): (Item | "line")[] {
     const { text } = card.face;
+    if (card.id === NOW) {
+      return [{ text: "Paste", does: () => this.#paste(card) }];
+    }
     const groups = [...(this.#history?.groups ?? [])];
     return [
       { text: "Paste", does: () => this.#paste(card) },

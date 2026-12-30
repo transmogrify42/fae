@@ -51,6 +51,14 @@ impl<R> Pasting<R> {
         }
     }
 
+    /// Someone has chosen to paste it, and Fae presses the keys for that.
+    pub fn chosen(self) -> Self {
+        Self {
+            is_pasted: true,
+            ..self
+        }
+    }
+
     pub fn get(&self, kind: Kind) -> Option<&[u8]> {
         let mut have = self.have.iter();
         have.find(|(one, _)| *one == kind)

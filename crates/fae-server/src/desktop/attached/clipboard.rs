@@ -76,9 +76,9 @@ impl Clipboard {
         self.put(by, what, MOMENT).await;
     }
 
-    /// The same for something from a history that they paste now. Returns whether other keys do
+    /// The same for something that they paste now. Returns whether other keys do
     /// that, or none if this didn't work.
-    pub async fn paste(&self, by: u64, what: Copying) -> Option<bool> {
+    pub async fn paste(&self, by: u64, what: Copying, _is_new: bool) -> Option<bool> {
         self.put(by, what, PATIENCE).await.then_some(false)
     }
 

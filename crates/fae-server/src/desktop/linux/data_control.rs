@@ -205,9 +205,18 @@ impl App {
                 self.own(Pasting::new(by, what, is_noted), false, queue)?;
                 let _ = done.send(());
             }
-            Change::Paste { by, what, done } => {
+            Change::Paste {
+                by,
+                what,
+                is_noted,
+                done,
+            } => {
                 let in_terminal = self.in_front().now().kind == TERMINAL;
-                self.own(Pasting::new(by, what, true), in_terminal, queue)?;
+                self.own(
+                    Pasting::new(by, what, is_noted).chosen(),
+                    in_terminal,
+                    queue,
+                )?;
                 let _ = done.send(in_terminal);
             }
             Change::Part {

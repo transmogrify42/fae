@@ -2,8 +2,8 @@
 // owner can open it, or in this browser. The desktop doesn't see what happens in the last two, so
 // this page adds to them itself.
 
-import { History, ServerShelf, type Card, type Desk, type Holder, type Rules, type Shelf } from "./clippings.ts";
-import { decode, encode, KINDS, type Source, type Thing, TYPES } from "./face.ts";
+import { History, NOW, ServerShelf, type Card, type Desk, type Holder, type Rules, type Shelf } from "./clippings.ts";
+import { decode, encode, faceOf, KINDS, type Source, type Thing, TYPES } from "./face.ts";
 import { BrowserShelf, deviceOfBrowser, type Settings } from "./kept-clippings.ts";
 import { canSeal, codeOf, holderId, keysOf, unwrap, wrap } from "./sealing.ts";
 
@@ -36,6 +36,20 @@ function nameOfBrowser(): string {
   const browser = find({ "Edg/": "Edge", "Firefox/": "Firefox", "Chrome/": "Chrome", "Safari/": "Safari" });
   const system = find({ iPhone: "iPhone", iPad: "iPad", Android: "Android", Windows: "Windows", Mac: "Mac", Linux: "Linux" });
   return `${browser ?? "A browser"} on ${system ?? "another device"}`;
+}
+
+/** Of what comes from this computer. */
+const NOWHERE: Source = { desktop: "", app: "", color: "", isTerminal: false };
+
+async function thingsOf(blobs: Blob[]): Promise<Thing[]> {
+  const things: Thing[] = [];
+  for (const blob of blobs) {
+    const kind = KINDS.find((kind) => TYPES[kind] === blob.type);
+    if (kind) {
+      things.push({ kind, data: new Uint8Array(await blob.arrayBuffer()) });
+    }
+  }
+  return things;
 }
 
 /** While nothing here has the key. */
@@ -229,6 +243,14 @@ export class Keeping {
     }
   }
 
+  /** Something that is only on this computer's clipboard. */
+  async cardOf(blobs: Blob[]): Promise<Card> {
+    const things = await thingsOf(blobs);
+    const kinds = things.map(({ kind }) => kind);
+    const face = await faceOf(things, NOWHERE);
+    return { id: NOW, at: Date.now(), changed: 0, bytes: 0, kinds, isKept: false, icon: "", display: 0, name: "", face };
+  }
+
   /** The person has copied something in the desktop, and it comes next. */
   copied(number: number, source: Source, icon: Bytes): void {
     this.#copied = { number, source, icon };
@@ -249,8 +271,7 @@ export class Keeping {
 
   pasted(number: number): void {
     if (this.#offered?.number === number) {
-      const nothing = { desktop: "", app: "", color: "", isTerminal: false };
-      this.#collect(this.#offered.things, nothing, new Uint8Array());
+      this.#collect(this.#offered.things, NOWHERE, new Uint8Array());
     }
   }
 
@@ -259,14 +280,7 @@ export class Keeping {
       if (!this.#collects || !this.state?.settings.isOn) {
         return;
       }
-      const things: Thing[] = [];
-      for (const blob of blobs) {
-        const kind = KINDS.find((kind) => TYPES[kind] === blob.type);
-        if (kind) {
-          things.push({ kind, data: new Uint8Array(await blob.arrayBuffer()) });
-        }
-      }
-      await this.history!.collect(things, source, icon);
+      await this.history!.collect(await thingsOf(blobs), source, icon);
       this.onChange();
     });
   }
