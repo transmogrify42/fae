@@ -672,13 +672,13 @@ function place(): void {
 }
 
 function fitDesktop(): void {
-  const { density } = settings;
+  const density = settings.size ? 1 : settings.density;
   const { width, height } = settings.size ?? {
     width: Math.floor(room.width * density),
     height: Math.floor(room.height * density),
   };
   if (width > 0 && height > 0) {
-    tell({ does: "resize", width, height });
+    tell({ does: "resize", width, height, percent: Math.round(density * 100) });
   }
 }
 

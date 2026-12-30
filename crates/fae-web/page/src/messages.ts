@@ -5286,6 +5286,17 @@ export class Extent extends $.Struct {
   set height(value: number) {
     $.utils.setUint16(2, value, this);
   }
+  /**
+* Only in `resize`: how large things should be. 200 for a screen with
+* twice as many pixels. Zero if the client doesn't say.
+*
+*/
+  get percent(): number {
+    return $.utils.getUint16(4, this);
+  }
+  set percent(value: number) {
+    $.utils.setUint16(4, value, this);
+  }
   toString(): string { return "Extent_" + super.toString(); }
 }
 export class Picture extends $.Struct {
@@ -5514,8 +5525,7 @@ export class Strip extends $.Struct {
     return $.utils.disown(this.pixels);
   }
   /**
-* All pixels of the row, with a byte each for red, green and blue. Only those of these blocks
-* matter. What each pixel adds to the one on its left (all colors are 0 before the first one of a
+* The pixels of these blocks side by side, with a byte each for red, green and blue. What each pixel adds to the one on its left (all colors are 0 before the first one of a
 * line) makes three planes, one after the other: blue, green minus blue, and green minus red.
 * Numbers that don't fit into a byte start over. Together they are one Zstandard frame.
 *

@@ -628,6 +628,7 @@ Exactly one of these at a time.
 | --- | --- | --- | --- |
 | 0 | `width` | `UInt16` |  |
 | 1 | `height` | `UInt16` |  |
+| 2 | `percent` | `UInt16` | Only in `resize`: how large things should be. 200 for a screen with twice as many pixels. Zero if the client doesn't say. |
 
 ### Picture
 

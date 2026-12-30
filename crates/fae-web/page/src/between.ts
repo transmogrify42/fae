@@ -58,7 +58,7 @@ export type Input =
   | { does: "learn"; characters: Character[] }
   | { does: "write"; text: string }
   | { does: "point" | "scroll"; x: number; y: number }
-  | { does: "resize"; width: number; height: number }
+  | { does: "resize"; width: number; height: number; percent: number }
   /** Only the owner can do these. */
   | { does: "allow"; person: bigint; control: boolean }
   | { does: "remove"; person: bigint }

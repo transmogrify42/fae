@@ -77,7 +77,7 @@ impl OwnSession {
             Ok::<_, Box<dyn Error>>(bus)
         };
         let with_systemd = systemd.and_then(|systemd| {
-            let started = own_systemd::start(systemd, &like, folder.path()).and_then(&wait);
+            let started = own_systemd::start(systemd, &like, folder.path()).and_then(wait);
             let failed = |reason| log!("Programs that need systemd may not start: {reason}");
             started.map_err(failed).ok()
         });

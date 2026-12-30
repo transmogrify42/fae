@@ -351,6 +351,13 @@ fn main() {
             ["resize", _, _] => remote.send(ToServer::Resize {
                 width: number(1) as u16,
                 height: number(2) as u16,
+                percent: 0,
+            }),
+            // As a screen with more pixels does it.
+            ["resize", _, _, _] => remote.send(ToServer::Resize {
+                width: number(1) as u16,
+                height: number(2) as u16,
+                percent: number(3) as u16,
             }),
             ["code"] => remote.send(ToServer::MakeCode("")),
             ["close-app"] => remote.send(ToServer::CloseApp),

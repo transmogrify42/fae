@@ -1209,17 +1209,24 @@ impl App {
             self.remote.send(ToServer::Arrange(wanted));
             return;
         }
+        let mut percent = 100;
         let (width, height) = match self.choices.size {
             Some(size) => size,
             None if self.choices.all_pixels => {
-                let pixels = free * window.scale_factor() as f32;
+                let scale = window.scale_factor() as f32;
+                percent = (scale * 100.0).round() as u16;
+                let pixels = free * scale;
                 (pixels.x.round() as u16, pixels.y.round() as u16)
             }
             None => size,
         };
         // Some systems do this to a window that is minimized.
         if width > 0 && height > 0 {
-            self.remote.send(ToServer::Resize { width, height });
+            self.remote.send(ToServer::Resize {
+                width,
+                height,
+                percent,
+            });
         }
     }
 

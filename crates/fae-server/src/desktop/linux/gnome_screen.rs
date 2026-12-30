@@ -49,6 +49,12 @@ struct Inner {
     cast: Cast<Shared>,
     typist: Typist,
     wish: Wish,
+    /// How large the client wants things.
+    percent: u16,
+    /// How large things should be. The client says it, and people choose it in GNOME's settings.
+    scale: f64,
+    /// What GNOME was given for that, and in which mode. It can't do everything at every size.
+    given: (String, f64),
     /// What each monitor was last asked to be.
     asked: Vec<Wanted>,
     /// The numbers of the monitors, in the order in which GNOME made them.
@@ -133,6 +139,9 @@ impl GnomeScreen {
                 size: options.size,
                 monitors: Vec::new(),
             },
+            percent: 0,
+            scale: 1.0,
+            given: (String::new(), 1.0),
             asked: Vec::new(),
             made: Vec::new(),
             is_arranged: false,
@@ -288,6 +297,16 @@ impl Inner {
         }
         if self.have_changed.swap(false, Ordering::Relaxed) {
             let known = self.cast.session.gnome.own_monitors(&self.made)?;
+            if let [only] = &known[..]
+                && only.scale != self.given.1
+            {
+                if only.mode == self.given.0 {
+                    // Someone has chosen this one.
+                    self.scale = only.scale;
+                }
+                // Otherwise GNOME has made the monitor again, which it also does for another rate.
+                self.is_arranged = false;
+            }
             self.cast
                 .place(known.iter().map(|one| (one.place, one.size)));
         }
@@ -325,20 +344,33 @@ impl Inner {
         monitors.map(|one| like(one.width, one.height)).collect()
     }
 
-    fn arrange(&self) {
+    fn arrange(&mut self) {
         if self.wish.monitors.is_empty() {
+            // GNOME forgets it with each new size.
+            match again(|| self.cast.session.gnome.enlarge(self.scale)) {
+                Ok(given) => self.given = given,
+                Err(reason) => log!("GNOME can't change how large things are: {reason}"),
+            }
             return;
         }
         let places = self.wish.monitors.iter();
         let places: Vec<_> = places.map(|one| (one.x.into(), one.y.into())).collect();
         // It doesn't take gaps, for example. They are next to each other then.
-        if let Err(reason) = self.cast.session.gnome.arrange(&places, &self.made) {
+        if let Err(reason) = again(|| self.cast.session.gnome.arrange(&places, &self.made)) {
             log!("GNOME can't put the monitors where they should be: {reason}");
         }
     }
 
     fn handle(&mut self, input: Input) -> Result<()> {
         if let Some(wish) = Wish::of(&input) {
+            // Only what is new, so that what someone chose in GNOME's settings stays.
+            if let Input::Resize { percent, .. } = input
+                && percent > 0
+                && percent != self.percent
+            {
+                self.percent = percent;
+                self.scale = f64::from(percent) / 100.0;
+            }
             self.wish = wish;
             self.is_arranged = false;
             return Ok(());
@@ -356,6 +388,11 @@ impl Inner {
             _ => self.cast.handle(input),
         }
     }
+}
+
+/// GNOME refuses if a monitor has changed since the question about them, such as its rate.
+fn again<T>(ask: impl Fn() -> zbus::Result<T>) -> zbus::Result<T> {
+    ask().or_else(|_| ask()).or_else(|_| ask())
 }
 
 /// GNOME chooses its GPU by itself, for all desktops of the computer.

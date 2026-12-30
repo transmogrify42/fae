@@ -36,7 +36,7 @@ To change the resolution, move the pointer to the top edge of the window, choose
 The resolution no longer changes with the size of the window. To go back, choose **Automatic**.
 
 On a high-resolution screen, such as a Mac's Retina display, text can look a little soft. Turn on **Sharper text** in the settings to use every pixel of your screen.
-Everything gets smaller, so also raise the scaling in the virtual desktop's own display settings to the percentage shown under the switch.
+With GNOME on Wayland, everything stays the same size. With other desktops everything gets smaller, so also raise the scaling in the virtual desktop's own display settings to the percentage shown under the switch.
 
 ## Phones and tablets
 

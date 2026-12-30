@@ -244,6 +244,8 @@ pub enum ToServer<'a> {
     Resize {
         width: u16,
         height: u16,
+        /// How large things should be there. Zero if the client doesn't say.
+        percent: u16,
     },
     /// The same for someone who wants the desktop on several monitors.
     Arrange(Vec<Monitor>),
@@ -1828,6 +1830,7 @@ impl Received {
                 ToServer::Resize {
                     width: size.get_width(),
                     height: size.get_height(),
+                    percent: size.get_percent(),
                 }
             }
         }))
@@ -2451,10 +2454,15 @@ impl ToServer<'_> {
                 let count = MOST_MONITORS.min(monitors.len() as u32);
                 Monitor::write_all(monitors, message.init_arrange(count));
             }
-            Self::Resize { width, height } => {
+            Self::Resize {
+                width,
+                height,
+                percent,
+            } => {
                 let mut size = message.init_resize();
                 size.set_width(width);
                 size.set_height(height);
+                size.set_percent(percent);
             }
         }
         finish(&builder)
@@ -2925,6 +2933,7 @@ mod tests {
             ToServer::Resize {
                 width: 1280,
                 height: 720,
+                percent: 200,
             },
             ToServer::Arrange(monitors()),
             ToServer::CloseApp,

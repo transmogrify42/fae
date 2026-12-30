@@ -507,7 +507,7 @@ impl Settings {
             let is_on_all = self.has_several && !choices.one_monitor && choices.full_screen;
             if choices.size.is_none() && self.scale > 1.0 && !is_on_all {
                 let percent = (self.scale * 100.0).round();
-                let about = format!("Text is small until the desktop’s scaling is {percent}%");
+                let about = format!("If text gets small, set the desktop’s scaling to {percent}%");
                 switch(ui, "Sharper text", &about, &mut choices.all_pixels);
             }
         }

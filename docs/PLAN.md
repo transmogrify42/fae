@@ -2400,6 +2400,10 @@ Results so far:
   - Tested on Ubuntu 26.04 with an NVIDIA GPU: Firefox as a snap, Ghostty, Chrome, two desktops at once, a program that doesn't want to
     end, killing Fae, and starting without systemd. Chrome's first page took 25.9 s when it waited for the store, and takes 0.4 s now.
     Stopping takes 0.47 s, and took 0.41 s.
+  - "Sharper text" also makes things twice as large in GNOME on Wayland on a screen with twice as many pixels, so they stay as they were.
+    The client says how large, and Fae takes the nearest that GNOME can do. GNOME forgets it with each new size, also what someone chose
+    in its settings, so Fae gives it back. Tested with 140 new sizes in two desktops, a scale chosen by hand, and two monitors. Not tested
+    on a Mac, and on several monitors GNOME still forgets it.
   - Not tested: other distributions with systemd, a store that is locked, which asks for its password in the session where it runs, and
     logging out there while a desktop goes on. KDE has no systemd of its own yet, so snaps don't start in it on Wayland.
   - Tested in a container with Ubuntu 26.04, as an ordinary user, without a GPU:

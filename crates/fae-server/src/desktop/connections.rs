@@ -618,7 +618,11 @@ async fn listen(
                 }
             }
             ToServer::AskForControl => viewers.ask_for_control(id),
-            ToServer::Resize { width, height } => held.has_room(Room::window(width, height)),
+            ToServer::Resize {
+                width,
+                height,
+                percent,
+            } => held.has_room(Room::window(width, height).with_percent(percent)),
             ToServer::Arrange(monitors) => held.has_room(Room::monitors(monitors)),
             ToServer::MakeCode(reached) => {
                 if viewers.is_owner(id) {

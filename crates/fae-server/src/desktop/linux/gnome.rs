@@ -50,10 +50,18 @@ pub struct Monitor {
     connector: String,
     /// Those that Fae has added are numbered in this order.
     serial: String,
-    mode: String,
-    scale: f64,
+    pub mode: String,
+    pub scale: f64,
+    /// Those that it can have.
+    scales: Vec<f64>,
     pub place: (i32, i32),
     pub size: (i32, i32),
+}
+
+fn nearest(scales: &[f64], wanted: f64) -> Option<f64> {
+    let away = |scale: f64| (scale - wanted).abs();
+    let scales = scales.iter().copied();
+    scales.min_by(|a, b| away(*a).total_cmp(&away(*b)))
 }
 
 /// A session for input, and one for pictures that belongs to it.
@@ -141,6 +149,7 @@ impl Gnome {
                     serial: name.3,
                     mode: mode.0.clone(),
                     scale,
+                    scales: mode.5.clone(),
                     place: (x, y),
                     size: if is_sideways {
                         (height, width)
@@ -159,19 +168,44 @@ impl Gnome {
 
     /// Puts them at these places, until the desktop ends. The first one gets the panel.
     pub fn arrange(&self, places: &[(i32, i32)], made: &[usize]) -> zbus::Result<()> {
+        let (number, monitors) = self.look_at_monitors()?;
+        let monitors = in_order(monitors, made).into_iter().zip(places);
+        let monitors = monitors.map(|(monitor, &place)| {
+            let scale = monitor.scale;
+            (monitor, place, scale)
+        });
+        self.apply(number, monitors.collect())
+    }
+
+    /// Gives them these places and scales. `number` is GNOME's for how they are now.
+    fn apply(&self, number: u32, monitors: Vec<(Monitor, (i32, i32), f64)>) -> zbus::Result<()> {
         const FOR_NOW: u32 = 1;
         const UPRIGHT: u32 = 0;
-        let (number, monitors) = self.look_at_monitors()?;
-        let monitors = in_order(monitors, made).into_iter().zip(places).enumerate();
-        let monitors = monitors.map(|(index, (monitor, (x, y)))| {
+        let monitors = monitors.into_iter().enumerate();
+        let monitors = monitors.map(|(index, (monitor, (x, y), scale))| {
             let shown = vec![(monitor.connector, monitor.mode, Options::new())];
-            (*x, *y, monitor.scale, UPRIGHT, index == 0, shown)
+            (x, y, scale, UPRIGHT, index == 0, shown)
         });
         let monitors: Vec<_> = monitors.collect();
         self.main_proxy(MONITORS)?.call(
             "ApplyMonitorsConfig",
             &(number, FOR_NOW, monitors, Options::new()),
         )
+    }
+
+    /// Makes things on the only monitor about this large, until the desktop ends. Returns the mode
+    /// that it has, and how large they are now.
+    pub fn enlarge(&self, wanted: f64) -> zbus::Result<(String, f64)> {
+        let (number, mut monitors) = self.look_at_monitors()?;
+        let Some(monitor) = monitors.pop() else {
+            return Ok((String::new(), wanted));
+        };
+        let scale = nearest(&monitor.scales, wanted).unwrap_or(monitor.scale);
+        let given = (monitor.mode.clone(), scale);
+        if scale != monitor.scale {
+            self.apply(number, vec![(monitor, (0, 0), scale)])?;
+        }
+        Ok(given)
     }
 
     /// Calls `changed` whenever a monitor does, also when someone chooses another scale.
@@ -503,5 +537,18 @@ impl Drop for Shared {
     fn drop(&mut self) {
         // It may have ended already.
         let _ = self.tell("Stop", &());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn things_get_the_nearest_size_that_gnome_can_do() {
+        let scales = [1.0, 1.25, 1.333, 1.667];
+        assert_eq!(nearest(&scales, 1.3), Some(1.333));
+        assert_eq!(nearest(&scales, 2.0), Some(1.667));
+        assert_eq!(nearest(&[], 2.0), None);
     }
 }

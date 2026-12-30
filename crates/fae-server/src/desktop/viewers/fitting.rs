@@ -21,6 +21,8 @@ fn smaller(a: Window, b: Window) -> Window {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Room {
     window: Window,
+    /// How large things should be there. Zero if that isn't known.
+    percent: u16,
     /// Empty for a window.
     monitors: Vec<Monitor>,
 }
@@ -29,13 +31,19 @@ impl Room {
     pub fn window(width: u16, height: u16) -> Self {
         Self {
             window: (width, height),
+            percent: 0,
             monitors: Vec::new(),
         }
+    }
+
+    pub fn with_percent(self, percent: u16) -> Self {
+        Self { percent, ..self }
     }
 
     pub fn monitors(monitors: Vec<Monitor>) -> Self {
         Self {
             window: Monitor::whole(&monitors),
+            percent: 0,
             monitors,
         }
     }
@@ -49,7 +57,11 @@ impl List {
         let window = room.window;
         let (width, height) = self.most.map_or(window, |most| smaller(window, most));
         Some(if room.monitors.is_empty() || (width, height) != window {
-            Input::Resize { width, height }
+            Input::Resize {
+                width,
+                height,
+                percent: room.percent,
+            }
         } else {
             Input::Arrange(room.monitors)
         })
@@ -170,7 +182,11 @@ mod tests {
     }
 
     fn resize(width: u16, height: u16) -> Option<Input> {
-        Some(Input::Resize { width, height })
+        Some(Input::Resize {
+            width,
+            height,
+            percent: 0,
+        })
     }
 
     #[test]

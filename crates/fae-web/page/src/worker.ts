@@ -295,6 +295,7 @@ function write(input: Exclude<Input, Wish | { does: "offer" }>, message: ToServe
       const size = message._initResize();
       size.width = input.width;
       size.height = input.height;
+      size.percent = input.percent;
       break;
     }
     case "allow": {

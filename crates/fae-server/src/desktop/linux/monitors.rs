@@ -66,7 +66,7 @@ impl Wish {
     /// What a viewer wants. None if it is about something else.
     pub fn of(input: &Input) -> Option<Self> {
         match input {
-            Input::Resize { width, height } => Some(Self {
+            Input::Resize { width, height, .. } => Some(Self {
                 size: Size::nearest((*width).into(), (*height).into()),
                 monitors: Vec::new(),
             }),

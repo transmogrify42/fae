@@ -416,6 +416,8 @@ struct Scroll {                # 120 is one step of a mouse wheel. Right and dow
 struct Extent {                # In pixels.
   width @0 :UInt16;
   height @1 :UInt16;
+  percent @2 :UInt16;          # Only in `resize`: how large things should be. 200 for a screen with
+                               # twice as many pixels. Zero if the client doesn't say.
 }
 
 struct Picture {

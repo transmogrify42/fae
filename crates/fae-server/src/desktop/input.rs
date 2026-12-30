@@ -24,6 +24,8 @@ pub enum Input {
     Resize {
         width: u16,
         height: u16,
+        /// How large things should be there. Zero if that isn't known.
+        percent: u16,
     },
     /// The same for several monitors.
     Arrange(Vec<Monitor>),
