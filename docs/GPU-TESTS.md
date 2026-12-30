@@ -207,16 +207,21 @@ so it can't be compared with older numbers.
 | Picture, brightness and all colors, dB | 48.4, 45.2 | 49.3, 45.6 | 47.1, 39.1 | 42.9, 40.6 | 48.2, 46.0 |
 | Video, server's CPU | 35% | 41% | 25% | 334% | 93% |
 | Video, viewer's CPU | 63% | 108% | 52% | 146% | 77% |
-| Scrolling, frames per second | 54 | 59 | 13, or black without VirtualGL | 27 | 33, or GNOME crashes with it |
-| Scrolling, Mbit/s | 32 | 9 | 66 to 81 | 24 | 77 |
+| Scrolling, frames per second | 55 | 59 | 13, or black without VirtualGL | 27 | 33, or GNOME crashes with it |
+| Scrolling, Mbit/s | 13 | 9 | 66 to 81 | 24 | 77 |
 | Scrolling, server's CPU | 28% | 29% | 103% | 118% | 77% |
-| Scrolling, viewer's CPU | 59% | 82% | 40% | 52% | 20% |
+| Scrolling, viewer's CPU | 41% | 82% | 40% | 52% | 20% |
 | A key, median, ms | 10 | 14 | 22, 19 with it | 38, 44 with it | 19, 29 with it |
 | Memory of the server, MB | 429 | 431 | 402 to 517 | 127 to 199 | 77 to 169 |
 | Memory of the viewer, MB | 272 | 530 | 573 to 693 | 578 to 878 | 16 to 22 |
 
 Behind the best: all colors, the server's CPU with the video, the viewer's CPU, and memory. The CPU of the server is what the desktop's
 display and the product need, without GNOME and the programs. The screen of the viewer has no GPU, so all viewers decode and draw on the CPU.
+
+Scrolling in the app was measured with `scripts/compare/wheel.sh`. Before, the wheel scrolled twice as far in the app as elsewhere: 32 Mbit/s and
+59%. winit 0.30 takes both the press and the release of a wheel's button for a step. A mouse isn't affected, but the app is where
+the screen has real buttons for the wheel, probably also inside VNC. winit 0.31 has that fixed, and is a beta. With 240 steps, 240 arrive
+from Fae in Chrome, Selkies and TigerVNC too, but 576 from KasmVNC, so its text moves further.
 
 Not known: why the data of Selkies differs so much between readings of the same video, and whether GNOME's crash is what makes it black.
 
