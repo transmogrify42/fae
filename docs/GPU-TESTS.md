@@ -212,7 +212,7 @@ so it can't be compared with older numbers.
 | Scrolling, server's CPU | 26% | 29% | 103% | 118% | 77% |
 | Scrolling, viewer's CPU | 30% | 70% | 40% | 52% | 20% |
 | A key, median, ms | 10 | 14 | 22, 19 with it | 38, 44 with it | 19, 29 with it |
-| Memory of the server, MB | 428 | 430 | 402 to 517 | 127 to 199 | 77 to 169 |
+| Memory of the server, MB | 420 | 430, before the last change | 402 to 517 | 127 to 199 | 77 to 169 |
 | Memory of the viewer, MB | 258 | 530 | 573 to 693 | 578 to 878 | 16 to 22 |
 
 Fae was measured again on December 30, after its video for fast connections on NVIDIA GPUs became quicker to decode (CAVLC, no smoothing
@@ -247,8 +247,12 @@ Where the memory goes with `gpuvideo`: of the 286 MB of the desktop's process, 8
 the libraries of all graphics drivers about 60 MB. Asking `wgpu` for small blocks of memory saved 8 MB of it, and
 giving large pieces back to the system at once, as the server did before, 13 MB more.
 
-The desktop's process has 242 MB before anybody connects, 293 MB with a viewer, and keeps them after the viewer has left. 98 MB of the 242 are
-already the heap and other memory of its own. How much of that the driver asks for isn't known.
+The desktop's process had 245 MB before anybody connects, and 285 MB with a viewer, which it keeps after the viewer has left. Counted by who asks
+for it, NVIDIA's libraries take about 90 MB of the heap. Fae had a picture of 8 MB in the main memory that nothing used while the pictures stay on the
+GPU, and eight threads of x264 for the few details of the color, each with its own memory. Without that picture and with two threads it has
+232 and 272 MB. Scrolling and typing are as fast as before in two sessions each, with and without a GPU. 4K wasn't measured.
+
+In "cpu", the comparison's container saw the GPU of the computer without its driver, and Xwayland crashed. It hides the GPU now.
 
 The app works out the colors itself since then, exactly instead of roughly. That gave it 0.6 dB in brightness and 0.3 dB for all colors with the
 same data, for about 1 point of the CPU.

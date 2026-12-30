@@ -30,6 +30,8 @@ fresh() { # A new container, because some products don't start well a second tim
     docker rm -f $name >/dev/null 2>&1
     # GNOME needs systemd, which needs this much in a container.
     docker run -d --name $name --privileged --tmpfs /run --tmpfs /run/lock --shm-size 1g -v $T:/tests:ro $gpu $name >/dev/null || exit 1
+    # A computer without a GPU has no devices for one. Privileged containers see those of this computer.
+    [ "$mode" = cpu ] && docker exec $name mount -t tmpfs none /dev/dri
     id=$(docker inspect -f '{{.Id}}' $name)
     address=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' $name | awk '{print $1}')
     docker cp -q desk.sh $name:/usr/local/bin/desk.sh
