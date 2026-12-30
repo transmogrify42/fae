@@ -1066,7 +1066,7 @@ All phases are in the first release. Each ends only when its tests pass.
   form is: a foxglove, a forest at sunrise, a coast, a forest in mist, a lake, a sunset, a
   shore and a mountain. The administrator picks one in
   `/etc/fae/page.toml`, and people can pick another in their browser. The page of a single
-  desktop starts with the foxglove. Panels over a desktop look the same in all, and are solid.
+  desktop starts with the coast. Panels over a desktop look the same in all, and are solid.
 - The typeface is Atkinson Hyperlegible Next, where a 1 can't be taken for an l. It is a part of the
   program. Letters it lacks, such as Cyrillic ones, come from the computer's own typefaces. Code in the chat has the
   monospaced typeface of the same family.

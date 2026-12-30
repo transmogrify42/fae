@@ -52,9 +52,9 @@ pub fn service_page(banner: Option<&str>, theme: Theme, ways: &Ways) -> String {
     }
     let mut html = String::from("<html");
     html += match theme {
-        Theme::Foxglove => "",
+        Theme::Foxglove => " data-theme=\"foxglove\"",
         Theme::Sunrise => " data-theme=\"sunrise\"",
-        Theme::Coast => " data-theme=\"coast\"",
+        Theme::Coast => "",
         Theme::Mist => " data-theme=\"mist\"",
         Theme::Lake => " data-theme=\"lake\"",
         Theme::Sunset => " data-theme=\"sunset\"",
@@ -92,9 +92,9 @@ pub fn service_page(banner: Option<&str>, theme: Theme, ways: &Ways) -> String {
 #[serde(rename_all = "kebab-case")]
 pub enum Theme {
     #[default]
+    Coast,
     Foxglove,
     Sunrise,
-    Coast,
     Mist,
     Lake,
     Sunset,

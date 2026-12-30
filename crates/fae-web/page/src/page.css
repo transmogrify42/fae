@@ -3535,23 +3535,23 @@ dialog {
   }
 }
 
-/* What is there while there is no desktop to see. The flower is always beside the text, which is
- * on plain green. */
+/* What is there while there is no desktop to see. The photo is always beside the text, which is
+ * on a plain dark color. */
 main {
-  --field: #10231b;
-  --accent: #dc9bea;
-  --accent-more: #ebb8f5;
+  --field: #03102e;
+  --accent: #48cae4;
+  --accent-more: #90e0ef;
   --text: #fff;
-  --dim: #bfd3c9;
-  --fill: #1f3a2e;
-  --fill-more: #2b4d3e;
-  --edge: #6f9683;
+  --dim: #ade8f4;
+  --fill: #0a2350;
+  --fill-more: #023e8a;
+  --edge: #0096c7;
   --focus: var(--accent);
   /* The photo is always as high as the window, or higher. */
-  --width: max(67vh, min(80vw, 130vh));
-  --photo: url("/foxglove.webp") right -4vw top 32% / var(--width) auto no-repeat;
+  --width: max(86vw, 152vh);
+  --photo: url("/coast.webp") right -10vw center / var(--width) auto no-repeat;
   /* The same photo when it is above the text. */
-  --above: url("/foxglove.webp") 40% -30vw / 120vw auto no-repeat;
+  --above: url("/coast.webp") 55% 0 / max(100vw, 64vh) auto no-repeat;
 
   position: absolute;
   inset: 0;
@@ -3561,6 +3561,19 @@ main {
   overflow-y: auto;
   color: var(--text);
   background: var(--field);
+}
+
+[data-theme="foxglove"] main {
+  --field: #10231b;
+  --accent: #dc9bea;
+  --accent-more: #ebb8f5;
+  --dim: #bfd3c9;
+  --fill: #1f3a2e;
+  --fill-more: #2b4d3e;
+  --edge: #6f9683;
+  --width: max(67vh, min(80vw, 130vh));
+  --photo: url("/foxglove.webp") right -4vw top 32% / var(--width) auto no-repeat;
+  --above: url("/foxglove.webp") 40% -30vw / 120vw auto no-repeat;
 }
 
 [data-theme="sunrise"] main {
@@ -3574,19 +3587,6 @@ main {
   --width: max(74vw, 146vh);
   --photo: url("/sunrise.webp") right center / var(--width) auto no-repeat;
   --above: url("/sunrise.webp") 85% 0 / max(100vw, 62vh) auto no-repeat;
-}
-
-[data-theme="coast"] main {
-  --field: #03102e;
-  --accent: #48cae4;
-  --accent-more: #90e0ef;
-  --dim: #ade8f4;
-  --fill: #0a2350;
-  --fill-more: #023e8a;
-  --edge: #0096c7;
-  --width: max(86vw, 152vh);
-  --photo: url("/coast.webp") right -10vw center / var(--width) auto no-repeat;
-  --above: url("/coast.webp") 55% 0 / max(100vw, 64vh) auto no-repeat;
 }
 
 [data-theme="mist"] main {
@@ -3943,7 +3943,7 @@ main fieldset {
   }
 }
 
-/* The flower is above the text then. */
+/* The photo is above the text then. */
 @media (max-width: 44rem), (max-aspect-ratio: 1) {
   main:not(.quiet) {
     background:

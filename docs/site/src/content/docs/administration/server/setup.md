@@ -61,7 +61,7 @@ With each method, everyone also needs a Linux account on the server, because the
 
 To show a text to everyone before they sign in, such as a legal notice, write it into the file `/etc/fae/banner.md`. You can use Markdown.
 
-You can also change the picture on the page. Choose one of `foxglove`, `sunrise`, `coast`, `mist`, `lake`, `sunset`, `shore` or
+You can also change the picture on the page. Choose one of `coast` (the default), `foxglove`, `sunrise`, `mist`, `lake`, `sunset`, `shore` or
 `mountain`:
 
 ```toml title="/etc/fae/page.toml"

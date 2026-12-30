@@ -91,6 +91,14 @@ const fn place(of_width: f32, least: f32, beyond: f32, above: f32) -> Place {
 
 pub static THEMES: [Theme; 8] = [
     Theme {
+        name: "Coast",
+        colors: colors([0x03102e, 0xade8f4, 0x0a2350, 0x023e8a, 0x0096c7], 0x48cae4),
+        accent: [color(0x48cae4), color(0x90e0ef)],
+        dot: [color(0x48cae4), color(0x023e8a)],
+        photo: photo!("coast"),
+        place: place(0.86, 1.52, 0.1, 0.5),
+    },
+    Theme {
         name: "Foxglove",
         colors: GREEN,
         accent: [color(0xdc9bea), color(0xebb8f5)],
@@ -110,14 +118,6 @@ pub static THEMES: [Theme; 8] = [
         dot: [color(0xee9b00), color(0x005f73)],
         photo: photo!("sunrise"),
         place: place(0.74, 1.46, 0.0, 0.5),
-    },
-    Theme {
-        name: "Coast",
-        colors: colors([0x03102e, 0xade8f4, 0x0a2350, 0x023e8a, 0x0096c7], 0x48cae4),
-        accent: [color(0x48cae4), color(0x90e0ef)],
-        dot: [color(0x48cae4), color(0x023e8a)],
-        photo: photo!("coast"),
-        place: place(0.86, 1.52, 0.1, 0.5),
     },
     Theme {
         name: "Mist",
