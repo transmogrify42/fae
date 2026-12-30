@@ -19,7 +19,10 @@ def scan():
             else: others[p] = (name, used)
         except (OSError, ValueError): continue
     def is_ours(p):
-        try: return b'\0FAE_COMPARE=1\0' in b'\0' + open(f'/proc/{p}/environ', 'rb').read()
+        try:
+            # Newer versions of Chrome overwrite their variables, but view.sh gives them a folder of their own.
+            if b'viewer-profile.' in open(f'/proc/{p}/cmdline', 'rb').read(): return True
+            return b'\0FAE_COMPARE=1\0' in b'\0' + open(f'/proc/{p}/environ', 'rb').read()
         except OSError: return False
     # Chrome hides the variables of its parts, but not those of the program that started them.
     ours = {p for p, (name, _) in others.items() if name.startswith(VIEWERS) and is_ours(p)}

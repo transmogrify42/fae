@@ -8,4 +8,6 @@ RUN apt-get update -q && apt-get install -y -q systemd systemd-sysv dbus-user-se
     tigervnc-standalone-server tigervnc-viewer mpv python3-tk xdotool wmctrl mesa-utils libreoffice-writer libreoffice-gtk3 xvfb xauth \
     x11-utils x11-xserver-utils curl openssl iproute2 procps libxtst6 && apt-get clean
 RUN systemctl mask systemd-udevd gdm3 systemd-networkd-wait-online || true
+# Selkies takes its certificate from ssl-cert. Fae needs the others for GNOME on Wayland.
+RUN apt-get update -q && apt-get install -y -q ssl-cert pipewire wireplumber && apt-get clean && usermod -aG ssl-cert ubuntu
 CMD ["/sbin/init"]

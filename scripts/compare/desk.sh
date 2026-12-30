@@ -11,16 +11,18 @@ into(){ local p; p=$(pgrep -u $USER -n -x gsd-xsettings || pgrep -u $USER -n -x 
 case $1 in
 start)
   desktop > ~/desktop.sh
+  # Their X servers can't draw with NVIDIA's driver by themselves. PLAIN=1 shows what they do without this help.
+  vgl=; [ $3 = gpu ] && [ -z "$PLAIN" ] && vgl=1
   soft=; [ $3 = cpu ] && soft="env LIBGL_ALWAYS_SOFTWARE=1"
   case $2 in
   fae) $soft fae start 41 --size $size 2>&1; fae url 41 --browser > ~/link; fae url 41 > ~/link-app ;;
   tiger) (setsid $soft Xtigervnc :43 -geometry $size -depth 24 -SecurityTypes None -localhost=0 -rfbport 5943 -AlwaysShared > ~/x.log 2>&1 &)
-     sleep 1; (DISPLAY=:43 setsid $soft bash ~/desktop.sh > ~/s.log 2>&1 &) ;;
+     sleep 1; v=; [ $vgl ] && v="vglrun -d egl"; (DISPLAY=:43 setsid $soft $v bash ~/desktop.sh > ~/s.log 2>&1 &) ;;
   kasm) [ -f ~/kasm.pem ] || openssl req -x509 -newkey rsa:2048 -nodes -keyout ~/kasm.pem -out ~/kasm.crt -subj /CN=desk -days 9 2>/dev/null; cat ~/kasm.crt >> ~/kasm.pem
      (setsid $soft Xkasmvnc :42 -geometry $size -depth 24 -websocketPort 8442 -interface 0.0.0.0 -httpd /usr/share/kasmvnc/www -sslOnly 1 -cert ~/kasm.pem -key ~/kasm.pem -SecurityTypes None -DisableBasicAuth -publicIP 127.0.0.1 -AlwaysShared $KASM > ~/x.log 2>&1 &)
-     sleep 1; v=; [ $3 = gpu ] && v="vglrun -d egl"
+     sleep 1; v=; [ $vgl ] && v="vglrun -d egl"
      (DISPLAY=:42 setsid $soft $v bash ~/desktop.sh > ~/s.log 2>&1 &) ;;
-  selkies) v=; [ $3 = gpu ] && v="vglrun -d egl "
+  selkies) v=; [ $vgl ] && v="vglrun -d egl "
      (setsid $soft selkies session --session "${v}bash $HOME/desktop.sh" --host --public --https-port 8444 --enable-basic-auth=false $SELKIES > ~/x.log 2>&1 &) ;;
   esac; wait_shell; into; echo "display $DISPLAY"; gsettings set org.gnome.desktop.screensaver lock-enabled false; gsettings set org.gnome.desktop.session idle-delay 0; glxinfo 2>/dev/null | grep "OpenGL renderer" ;;
 play)

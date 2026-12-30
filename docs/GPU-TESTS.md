@@ -43,7 +43,14 @@ watermarks, Vulkan Video and H.265 ran on December 25. Next:
 21. The memory of Fae and of the GPU when pictures come through the main memory, which was 10 GB on December 28.
 22. Scrolling in LibreOffice in a desktop on X11 with a GPU, with and without `GDK_RENDERING=similar`.
     It had 8.6 frames per second before Fae let GTK 3 draw its windows itself.
-23. Why GNOME on Ubuntu 24.04 started again when LibreOffice opened on the GPU.
+23. GNOME 46 on X11 crashes in Fae when LibreOffice opens on an NVIDIA GPU (RTX 3060, driver 620.85.02, Ubuntu 24.04 in a container).
+    Not fixed. The driver offers `GLX_EXT_texture_from_pixmap` in Xwayland, but `glXBindTexImageEXT` fails with `GLXBadPixmap`. GNOME then
+    copies each window with `XShmGetImage`, gets `BadMatch`, probably because the window changes its size meanwhile, and quits. The driver
+    fails in the same way in Selkies' X server, where GNOME hasn't crashed in the few sessions so far. With VirtualGL, which doesn't offer
+    the extension, GNOME crashed with the same error in TigerVNC. Tried without success:
+    - GNOME 46 on Wayland: it lives, but Fae gets no picture ("GNOME shows nothing yet"). That is a problem of its own.
+    - `COGL_DRIVER=gles2`: it crashes as before.
+    - Mesa's Zink for GNOME: it lives and uses the GPU, but shows no windows.
 24. Why NVENC used all 50 Mbit/s for a 1080p video, when x264 needs about 12 for the same quality setting. Compare the data and
     the picture's quality with a constant quantizer, with `targetQuality` 23, 26 and 29, and without the second pass.
 25. How much data NVENC needs while text is scrolled, and whether it finds where the text came from. x264 didn't until December 28.

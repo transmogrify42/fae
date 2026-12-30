@@ -5,8 +5,9 @@
 #
 # The link "good" has no limits. "bad" goes wrong every few seconds, see link.sh, and lasts a minute for each test. "bandwidth"
 # goes from 250 kbit/s to 100 Mbit/s with a round trip of 40 ms, and "delay" from 5 to 400 ms with 20 Mbit/s.
-# "app" is Fae's app, and "fae" is Fae in Chrome. docs/GPU-TESTS.md says what has to be there first. SELKIES has more options for
-# Selkies, and KASM for KasmVNC. The results are in ~/fae-tests/compare.txt, with a picture of each test beside it.
+# "app" is Fae's app, and "fae" is Fae in Chrome. "selkies-plain", "kasm-plain" and "tiger-plain" go
+# without VirtualGL on a GPU. Selkies uses the GPU without it, and GNOME can crash with it. docs/GPU-TESTS.md says what has to be there
+# first. SELKIES has more options for Selkies, and KASM for KasmVNC. The results are in ~/fae-tests/compare.txt, with a picture of each test beside it.
 cd "$(dirname "$0")" || exit 1
 here=$PWD T=~/fae-tests name=fae-compare mode=$1
 [ -e $T/video.mp4 ] && [ -x $T/probe ] || { echo "Run scripts/gpu/prepare.sh first"; exit 1; }
@@ -32,21 +33,28 @@ fresh() { # A new container, because some products don't start well a second tim
     address=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' $name | awk '{print $1}')
     docker cp -q desk.sh $name:/usr/local/bin/desk.sh
     docker cp -q link.sh $name:/usr/local/bin/link.sh
+    if [ "$mode" = gpu ]; then
+        for library in gbm xcb xlib; do docker cp -q -L /usr/lib/x86_64-linux-gnu/libnvidia-egl-$library.so.1 $name:/usr/lib/x86_64-linux-gnu/; done
+        docker cp -q gpu.sh $name:/usr/local/bin/gpu.sh
+        root gpu.sh
+    fi
     for i in $(seq 40); do docker exec $name loginctl enable-linger ubuntu 2>/dev/null && break; sleep .5; done
     docker exec $name bash -c 'for p in /tests/bin/*.deb; do [ -e "$p" ] && apt-get install -y -q "$p" >/dev/null 2>&1; done'
     sleep 3
 }
 one() { # PRODUCT WHAT LINK...: in one session
-    local p=$1 what=$2 crf=20 options=$SELKIES link url times seconds keys k sent since data m
+    local p=$1 base=${1%-plain} plain= what=$2 crf=20 options=$SELKIES link url times seconds keys k sent since data m
     shift 2
     # The same quality for all where the link has room for it. Selkies sends less by default, and its text is smeared while it
     # moves. On the other links, everything adapts as it does on its own.
     [ $what = scroll ] && crf=14
     [ $1 = good ] && options="--rate-control-mode=crf --video-crf=$crf-$crf $SELKIES"
+    [ $p = $base ] || plain=1
     fresh
-    b env SELKIES="$options" KASM="$KASM" timeout 60 bash /usr/local/bin/desk.sh start ${p/app/fae} $mode >$T/desk.log 2>&1
+    b env SELKIES="$options" KASM="$KASM" PLAIN=$plain timeout 60 bash /usr/local/bin/desk.sh start ${base/app/fae} $mode >$T/desk.log 2>&1
+    say "# $p, $what: $(grep -a "OpenGL renderer" $T/desk.log || echo "no OpenGL")"
     url=$(b cat /home/ubuntu/$([ $p = app ] && echo link-app || echo link) 2>/dev/null | sed "s,//[^:/]*:,//$address:,")
-    bash view.sh $p $address "$url"
+    bash view.sh $base $address "$url" 9>&- # The test screen lives on, and must not keep the lock.
     for link in "$@"; do
         times=3 seconds=5 keys=60; [ $what = video ] && times=5; [ $what = letter ] && times=1
         [ $link = bad ] && times=1 seconds=60 keys=150
