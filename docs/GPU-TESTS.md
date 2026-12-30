@@ -202,20 +202,25 @@ so it can't be compared with older numbers.
 
 | | App | Chrome | Selkies | KasmVNC | TigerVNC |
 |---|---|---|---|---|---|
-| Video, frames per second | 60 | 59 | 60 | 52 | 39 |
-| Video, Mbit/s | 29 | 28 | 13 to 73 | 74 | 156 |
-| Picture, brightness and all colors, dB | 48.4, 45.2 | 49.3, 45.6 | 47.1, 39.1 | 42.9, 40.6 | 48.2, 46.0 |
-| Video, server's CPU | 35% | 41% | 25% | 334% | 93% |
-| Video, viewer's CPU | 63% | 108% | 52% | 146% | 77% |
-| Scrolling, frames per second | 55 | 59 | 13, or black without VirtualGL | 27 | 33, or GNOME crashes with it |
-| Scrolling, Mbit/s | 13 | 9 | 66 to 81 | 24 | 77 |
-| Scrolling, server's CPU | 28% | 29% | 103% | 118% | 77% |
-| Scrolling, viewer's CPU | 41% | 82% | 40% | 52% | 20% |
+| Video, frames per second | 60 | 60 | 60 | 52 | 39 |
+| Video, Mbit/s | 29 | 29 | 13 to 73 | 74 | 156 |
+| Picture, brightness and all colors, dB | 47.9, 44.9 | 48.6, 45.1 | 47.1, 39.1 | 42.9, 40.6 | 48.2, 46.0 |
+| Video, server's CPU | 35% | 36% | 25% | 334% | 93% |
+| Video, viewer's CPU | 48% | 76% | 52% | 146% | 77% |
+| Scrolling, frames per second | 55 | 58 | 13, or black without VirtualGL | 27 | 33, or GNOME crashes with it |
+| Scrolling, Mbit/s | 12 | 9 | 66 to 81 | 24 | 77 |
+| Scrolling, server's CPU | 26% | 29% | 103% | 118% | 77% |
+| Scrolling, viewer's CPU | 30% | 70% | 40% | 52% | 20% |
 | A key, median, ms | 10 | 14 | 22, 19 with it | 38, 44 with it | 19, 29 with it |
-| Memory of the server, MB | 429 | 431 | 402 to 517 | 127 to 199 | 77 to 169 |
-| Memory of the viewer, MB | 272 | 530 | 573 to 693 | 578 to 878 | 16 to 22 |
+| Memory of the server, MB | 428 | 430 | 402 to 517 | 127 to 199 | 77 to 169 |
+| Memory of the viewer, MB | 281 | 530 | 573 to 693 | 578 to 878 | 16 to 22 |
 
-Behind the best: all colors, the server's CPU with the video, the viewer's CPU, and memory. The CPU of the server is what the desktop's
+Fae was measured again on December 30, after its video for fast connections on NVIDIA GPUs became quicker to decode (CAVLC, no smoothing
+of edges). The viewer's CPU before: 63% and 108% for the video, 41% and 82% for scrolling, and 54% and 90% for `gpuvideo`. The picture
+measured 0.2 to 0.7 dB better before.
+
+Behind the best: the picture in the app a little, all colors, the server's CPU with the video, the viewer's CPU except for the video in the app,
+and memory. The CPU of the server is what the desktop's
 display and the product need, without GNOME and the programs. The screen of the viewer has no GPU, so all viewers decode and draw on the CPU.
 
 With `gpuvideo`, mpv draws the same video with OpenGL, as players usually do. One session each, December 30:
@@ -224,17 +229,17 @@ With `gpuvideo`, mpv draws the same video with OpenGL, as players usually do. On
 |---|---|---|---|---|---|
 | Frames per second | 60 | 60 | 60 | 51, 15 without VirtualGL | 31, 13 without it |
 | Mbit/s | 29 | 29 | 23 to 75, 13 to 73 with it | 69 | 147 |
-| Picture, brightness and all colors, dB | 48.3, 45.6 | 49.1, 45.8 | 47.1, 39.2 | 42.6, 40.2 | 48.8, 46.0 |
-| Server's CPU | 11% | 13% | 6%, 21% with it | 304% | 75% |
-| Viewer's CPU | 54% | 90% | 50% | 132% | 73% |
+| Picture, brightness and all colors, dB | 47.8, 45.2 | 48.4, 45.3 | 47.1, 39.2 | 42.6, 40.2 | 48.8, 46.0 |
+| Server's CPU | 12% | 13% | 6%, 21% with it | 304% | 75% |
+| Viewer's CPU | 42% | 67% | 50% | 132% | 73% |
 
 Where the server's CPU goes there, in two to six sessions of 20 seconds: Fae 8.4%, Xwayland 1.6% and GNOME 2.7%, and for Selkies without VirtualGL
 4.1%, Xvfb 1.7% and GNOME 0.3%. Fae's part is spread over many small ones. Two of them were tried without a gain that can be measured: giving
 CUDA all three textures at once, and less arithmetic with the time of each block. In the other video, a loop in Xwayland that
 sets the alpha of each pixel takes most of the difference. It only runs for windows that have a frame from GNOME.
 
-The viewer's CPU in Chrome, by part, for Fae and Selkies: decoding 38% and 25%, the page's own work 33% and 2%, putting the window together 10% and
-8%. Without a GPU, Fae's page works out the colors itself. How it is with one isn't known. Chrome can use the GPU on the test
+The viewer's CPU in Chrome with `gpuvideo`, by part, before that change, for Fae and Selkies: decoding 38% and 25%, the page's own work 33% and 2%, putting the window together 10% and
+8%. Without a GPU, Fae's page works out the colors itself. Letting Chrome draw the video instead took twice as much of the CPU in a small test. How it is with one isn't known. Chrome can use the GPU on the test
 screen (`--use-angle=vulkan`), but has to copy each picture back there, and both get only 18 frames per second. It needs a real screen.
 
 Scrolling in the app was measured with `scripts/compare/wheel.sh`. Before, the wheel scrolled twice as far in the app as elsewhere: 32 Mbit/s and
