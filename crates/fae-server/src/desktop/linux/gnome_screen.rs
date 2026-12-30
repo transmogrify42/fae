@@ -265,6 +265,7 @@ impl Inner {
         if !self.is_arranged {
             self.is_arranged = true;
             self.arrange();
+            self.take_all();
         }
         if self.have_changed.swap(false, Ordering::Relaxed) {
             let known = self.cast.session.gnome.own_monitors()?;
@@ -272,6 +273,15 @@ impl Inner {
                 .place(known.iter().map(|one| (one.place, one.size)));
         }
         Ok(())
+    }
+
+    /// GNOME leaves out a picture that comes a bit sooner after the last one than the rate says, so
+    /// a video with 60 pictures per second had 52. The monitors keep their rate if only this changes.
+    fn take_all(&mut self) {
+        for (monitor, asked) in self.cast.monitors.iter_mut().zip(&self.asked) {
+            let rate = asked.rate.saturating_mul(2);
+            monitor.stream.ask_for(Wanted { rate, ..*asked });
+        }
     }
 
     fn wanted(&self, rate: u16) -> Vec<Wanted> {

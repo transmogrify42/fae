@@ -38,6 +38,9 @@ const NEEDED: [(&str, &str); 4] = [
 /// The oldest version of GNOME that Fae has started on Wayland.
 const OLDEST: u32 = 46;
 
+/// The first version that Xwayland can tell when a picture is drawn.
+const KNOWS_WHEN_DRAWN: u32 = 47;
+
 /// GNOME for Wayland, if someone has GNOME for X11 and an NVIDIA GPU. NVIDIA's driver says that it can
 /// use a window's picture in Xwayland, but fails. GNOME then copies each window itself, and crashes when
 /// one changes its size meanwhile, as LibreOffice's does when it opens.
@@ -60,6 +63,19 @@ pub fn instead_of_x11(session: &Session, gpu: Option<&Path>) -> Option<Session> 
     }
     log!("GNOME runs on Wayland, because it can crash on X11 with NVIDIA's driver");
     Some(other)
+}
+
+/// Has Xwayland wait until the GPU has drawn a picture. GNOME would show the one before now and then.
+fn wait_for_drawing(shell: &mut Command, folder: &Path) -> Result<()> {
+    let library = folder.join("xwayland.so");
+    std::fs::write(&library, fae_xwayland::LIBRARY)?;
+    let mut all = library.into_os_string();
+    if let Some(others) = std::env::var_os("LD_PRELOAD").filter(|others| !others.is_empty()) {
+        all.push(":");
+        all.push(others);
+    }
+    shell.env("LD_PRELOAD", all);
+    Ok(())
 }
 
 /// From an answer such as `GNOME Shell 46.0`.
@@ -155,6 +171,11 @@ impl GnomeDesktop {
             .arg(format!("wayland-{}", 1000 + display))
             // Then the X server for its apps takes a number that nobody expects to be free.
             .env("RUNNING_UNDER_GDM", "yes");
+        if draws_with_nvidia(None)
+            && version(&shown("gnome-shell")).is_some_and(|version| version < KNOWS_WHEN_DRAWN)
+        {
+            wait_for_drawing(&mut shell, &record.folder)?;
+        }
         let mut pipewire = own.command("pipewire");
         let mut wireplumber = own.command("wireplumber");
         // What it remembers about this desktop isn't for the person's own sound.

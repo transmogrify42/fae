@@ -56,6 +56,7 @@ fae-kerberos.workspace = true
 fae-nvenc.workspace = true
 fae-va.workspace = true
 fae-vaapi.workspace = true
+fae-xwayland.workspace = true
 flate2 = "1"
 futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
 gvdb = "0.10"

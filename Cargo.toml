@@ -24,6 +24,7 @@ fae-devices = { path = "crates/fae-devices" }
 fae-x264 = { path = "crates/fae-x264" }
 fae-aom = { path = "crates/fae-aom" }
 fae-vaapi = { path = "crates/fae-vaapi" }
+fae-xwayland = { path = "crates/fae-xwayland" }
 fae-load = { path = "crates/fae-load" }
 fae-sound = { path = "crates/fae-sound" }
 fae-strips = { path = "crates/fae-strips" }

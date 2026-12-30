@@ -36,6 +36,7 @@ is done, tested and left. Read the current phase there first.
 - `crates/fae-devices`: cameras and gamepads for programs in the desktop, without root.
 - `crates/fae-udev`: the part of libudev that finding gamepads needs, loaded only if it is there.
 - `crates/fae-vaapi`: video decoding for Chrome on NVIDIA GPUs.
+- `crates/fae-xwayland`: makes older versions of Xwayland wait for NVIDIA GPUs.
 
 ## Build and test
 - `cargo fmt --all --check`, `cargo clippy --workspace --all-targets` and
