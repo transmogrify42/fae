@@ -139,6 +139,19 @@ Every line also has the data, the CPU and memory of server and viewer, and the G
 | `bandwidth` | 250 and 500 kbit/s, 1, 2, 5, 10, 20, 50 and 100 Mbit/s, with a round trip of 40 ms and no loss |
 | `delay` | Round trips of 5, 10, 20, 40, 80, 150, 250 and 400 ms, with 20 Mbit/s and no loss |
 
+One run says little, because everything it repeats happens in one session. `rounds.sh` starts every product anew for each round, in
+random order, and `stats.py` shows the mean, its 95% interval and the ratio to Selkies in the same rounds:
+
+    scripts/compare/rounds.sh 8 gpu "app fae selkies kasm tiger" "video scroll letter" good
+    scripts/compare/stats.py
+
+- A round is one sample. If rounds differ by 10%, as they did without a GPU, a real difference of 20% is found in 87 of 100 cases with
+  six rounds, and in 97 with eight. If they differ by 5%, that holds for a difference of about 10%. So run eight.
+- Don't stop early because the numbers look good, and don't add rounds until they do.
+- Three rounds do for the steps of `bandwidth` and `delay`. They show the shape of a curve, but no difference at a single step.
+- Which values count was decided before measuring: the ones in `stats.py`. Of 20 comparisons, about one looks real by chance, so only
+  trust one that fits with the others.
+
 To keep it fair:
 
 - On the good link, all have about the same picture quality. Selkies is set to `--video-crf=20` for the video and 14 for scrolling. On a
