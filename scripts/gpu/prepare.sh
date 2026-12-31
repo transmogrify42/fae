@@ -30,6 +30,10 @@ F=; for i in $(seq 0 11); do F="$F,drawbox=x=$((i*48)):y=0:w=48:h=48:t=fill:colo
 ffmpeg -loglevel error -y -ss 150 -i film/*.mp4 -frames:v 4096 -an -vf "${F:1}" -c:v libx264 -preset veryfast -crf 20 -pix_fmt yuv420p v.mp4; mv v.mp4 video.mp4; 
   F2=; for i in $(seq 0 11); do F2="$F2,drawbox=x=$((i*96)):y=0:w=96:h=96:t=fill:color=black,drawbox=x=$((i*96)):y=0:w=96:h=96:t=fill:color=white:enable='mod(floor((n+$((1<<i)))/$((1<<(i+1)))),2)'"; done
   ffmpeg -loglevel error -y -ss 150 -i film/*.mp4 -frames:v 4096 -an -vf "scale=3840:2160,${F2:1}" -c:v libx264 -preset ultrafast -crf 20 -pix_fmt yuv420p v.mp4; mv v.mp4 video4k.mp4; rm -rf film; }
-[ -f report.odt ] || { python3 document.py; soffice -env:UserInstallation=file://$PWD/office --headless --convert-to odt --outdir . report.html >/dev/null; }
+[ -f report.odt ] && [ -f long.html ] && [ -f table.ods ] || { python3 document.py; [ -f long.html ] || mv page.html long.html; rm -f page.html
+  office() { soffice -env:UserInstallation=file://$PWD/office --headless --convert-to $1 --outdir . $2 >/dev/null; }
+  [ -f report.odt ] || office odt report.html; office ods table.csv; }
+# The same pictures, twice as fast.
+[ -f video120.mp4 ] || ffmpeg -loglevel error -y -itsscale 0.5 -i video.mp4 -c copy video120.mp4
 gcc -O2 -o probe probe.c -lX11 -lXext -lXtst -lm
 echo prepared

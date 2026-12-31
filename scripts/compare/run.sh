@@ -1,10 +1,12 @@
 #!/bin/bash
 # Compares Fae with other products: the same GNOME and programs in a container, and each one's viewer beside it.
 #
-#   scripts/compare/run.sh cpu|gpu "app fae selkies kasm tiger" "video scroll letter" ["good bad bandwidth delay"]
+#   scripts/compare/run.sh cpu|gpu "app fae selkies kasm tiger" "video web letter" ["good bad stairs trouble bandwidth delay"]
 #
 # In "video", mpv hands each picture over through the main memory. In "gpuvideo", it draws them with OpenGL, as players usually do.
-# "scroll" is a document in LibreOffice, and "web" a long page in Chrome.
+# "scroll" is a document in LibreOffice, "calc" a table there, and "web" a long page in Chrome. "letter", "click", "move" and "menu" are
+# how long a key, a click, a movement of the mouse and a menu of LibreOffice take until they are on the screen.
+# SIZE=3840x2160 is 4K, and its results say "gpu4k". RATE=120 is the film at 120 frames per second. KasmVNC goes up to 60.
 # The link "good" has no limits. "bad" goes wrong every few seconds, see link.sh, and lasts a minute for each test. "bandwidth"
 # goes from 250 kbit/s to 100 Mbit/s with a round trip of 40 ms, and "delay" from 5 to 400 ms with 20 Mbit/s.
 # "app" is Fae's app, and "fae" is Fae in Chrome. "selkies-plain", "kasm-plain" and "tiger-plain" go
@@ -14,7 +16,7 @@ cd "$(dirname "$0")" || exit 1
 here=$PWD T=~/fae-tests name=fae-compare mode=$1
 [ -e $T/video.mp4 ] && [ -x $T/probe ] || { echo "Run scripts/gpu/prepare.sh first"; exit 1; }
 exec 9>$T/lock
-flock --nonblock 9 || { echo "It is running already"; exit 1; }
+flock --timeout 20 9 || { echo "It is running already"; exit 1; }
 v() { env -u WAYLAND_DISPLAY -u XAUTHORITY DISPLAY=:98 "$@"; }
 played=
 b() { docker exec -u ubuntu $name env -i HOME=/home/ubuntu USER=ubuntu LANG=C.UTF-8 PATH=/tests/bin:/usr/bin:/bin "$@" </dev/null; }
@@ -22,11 +24,16 @@ root() { docker exec -u root $name bash /usr/local/bin/"$@"; }
 bytes() { docker exec $name cat /sys/class/net/eth0/statistics/tx_bytes; }
 bandwidth="250k 500k 1m 2m 5m 10m 20m 50m 100m"
 delay="5ms 10ms 20ms 40ms 80ms 150ms 250ms 400ms"
+export SIZE=${SIZE:-1920x1080} RATE
+wide=${SIZE%x*} high=${SIZE#*x} kind=$mode
+[ $wide = 3840 ] && { kind=${mode}4k; export SCALE=2; }
+[ "$RATE" ] && kind=$mode$RATE
+trouble="loss1 loss5 uneven together"
 say() { echo "$*" | tee -a $T/compare.txt; }
 docker image inspect $name >/dev/null 2>&1 || docker build -t $name --build-arg http_proxy --build-arg https_proxy . || exit 1
 gpu=
 [ "$mode" = gpu ] && gpu="--gpus all -e NVIDIA_DRIVER_CAPABILITIES=all"
-trap 'bash $here/view.sh; for p in $(pgrep -u $(id -u) -f "^Xvfb :98 "); do kill $p; done; docker rm -f $name >/dev/null 2>&1' EXIT
+trap 'bash $here/view.sh; for p in $(pgrep -u $(id -u) -f "^Xvfb :98 "); do kill $p; done; bash $here/screen.sh stop; docker rm -f $name >/dev/null 2>&1' EXIT
 fresh() { # PRODUCT PLAIN: A new container, because some products don't start well a second time.
     docker rm -f $name >/dev/null 2>&1
     # GNOME needs systemd, which needs this much in a container. Without the last file, it announces all devices of this computer
@@ -54,26 +61,28 @@ fresh() { # PRODUCT PLAIN: A new container, because some products don't start we
     sleep 3
 }
 one() { # PRODUCT WHAT LINK...: in one session
-    local p=$1 base=${1%-plain} plain= work=$2 what=${2#gpu} crf=20 options=$SELKIES link url times seconds keys k sent since data m said
-    [ $what = web ] && what=scroll
+    local count p=$1 base=${1%-plain} plain= work=$2 what=${2#gpu} crf=20 options=$SELKIES link url times seconds keys k sent since data m said
+    case $what in web|calc) what=scroll ;; esac
+    count=; case $what in letter) count=keys ;; click|move|menu) count=${what}s ;; esac
     shift 2
     # The same quality for all where the link has room for it. Selkies sends less by default, and its text is smeared while it
     # moves. On the other links, everything adapts as it does on its own.
     [ $what = scroll ] && crf=14
     [ $1 = good ] && options="--rate-control-mode=crf --video-crf=$crf-$crf $SELKIES"
+    [ "$RATE" ] && options="--framerate=$RATE-$RATE $options"
     [ $p = $base ] || plain=1
     fresh $base $plain
-    b env SELKIES="$options" KASM="$KASM" PLAIN=$plain timeout 60 bash /usr/local/bin/desk.sh start ${base/app/fae} $mode >$T/desk.log 2>&1
+    b env SELKIES="$options" KASM="$KASM" PLAIN=$plain SIZE=$SIZE RATE=$RATE timeout 60 bash /usr/local/bin/desk.sh start ${base/app/fae} $mode >$T/desk.log 2>&1
     say "# $p, $work: $(grep -a "OpenGL renderer" $T/desk.log || echo "no OpenGL")"
     url=$(b cat /home/ubuntu/$([ $p = app ] && echo link-app || echo link) 2>/dev/null | sed "s,//[^:/]*:,//$address:,")
-    bash view.sh $base $address "$url" 9>&- # The test screen lives on, and must not keep the lock.
+    CRF=$crf bash view.sh $base $address "$url" 9>&- # The test screen lives on, and must not keep the lock.
     for link in "$@"; do
-        times=3 seconds=5 keys=60; [ $what = video ] && times=5; [ $what = letter ] && times=1
-        [ $link = bad ] && times=1 seconds=60 keys=150
-        case $link in [0-9]*) times=1 seconds=10 keys=30 ;; esac
+        times=3 seconds=5 keys=60; [ $what = video ] && times=5; [ $count ] && times=1
+        case $link in bad) times=1 seconds=60 keys=150 ;; stairs) times=1 seconds=70 keys=175 ;; esac
+        case $link in [0-9]*|loss*|uneven|together) times=1 seconds=10 keys=30 ;; esac
         for k in $(seq $times); do
             if [ $what = video ] || [ -z "$played" ]; then
-                said=$(b timeout 60 bash /usr/local/bin/desk.sh play $work 2>/dev/null)
+                said=$(b env SIZE=$SIZE RATE=$RATE timeout 60 bash /usr/local/bin/desk.sh play $work 2>/dev/null)
                 # GNOME crashes in some sessions with VirtualGL. Another one is measured then, and this line counts the broken ones.
                 if [[ $said = *"numbers are wrong"* ]]; then
                     say "# $p, $work: broken session. $said"
@@ -83,27 +92,27 @@ one() { # PRODUCT WHAT LINK...: in one session
                 fi
             fi
             played=1
-            [ $what = letter ] && { v xdotool mousemove 960 700 click 1; sleep 1; }
+            [ $count ] && [ $what != menu ] && { v xdotool mousemove $((wide / 2 - 150)) $((high / 2 + 350)); sleep .3; [ $what = move ] || v xdotool click 1; sleep 1; }
             if [ $link != good ]; then
                 root link.sh check || return
-                if [ $link = bad ]; then docker exec -d -u root $name bash /usr/local/bin/link.sh bad; else root link.sh $link; sleep 6; fi
+                if [ $link = bad ] || [ $link = stairs ]; then docker exec -d -u root $name bash /usr/local/bin/link.sh $link; else root link.sh $link; sleep 6; fi
             fi
             # From the top each time. Otherwise the text ends after a few times, and nothing moves.
             # At the viewer, as a person does. GNOME on Wayland also ignores a wheel that a program in the desktop turns.
-            wheel=; [ $what = scroll ] && { v xdotool mousemove 900 700 click --repeat 600 --delay 5 4; sleep 1; v bash wheel.sh 9>&- & wheel=$!; sleep 1; }
+            wheel=; [ $what = scroll ] && { v xdotool mousemove $((wide / 2 - 60)) $((high * 65 / 100)) click --repeat 600 --delay 5 4; sleep 1; v bash wheel.sh 9>&- & wheel=$!; sleep 1; }
             sent=$(bytes) since=$(date +%s.%N)
             python3 use.py $seconds $id >$T/use &
-            if [ $what = letter ]; then m=$(v timeout 400 $T/probe keys $keys | sed -E 's/slow key [0-9]+: [0-9]+ ms, //g'); else m=$(v $T/probe $what $seconds); fi
+            if [ $count ]; then m=$(v timeout 400 $T/probe $count $keys | sed -E 's/slow key [0-9]+: [0-9]+ ms, //g'); else m=$(v $T/probe $what $seconds); fi
             wait $!
             # The loop, and what it runs just now.
             [ -z "$wheel" ] || { pkill -u $(id -u) -f '^(bash wheel.sh|xdotool )'; wait $wheel; } 2>/dev/null
             data=$(echo "$sent $(bytes) $since $(date +%s.%N)" | awk '{ printf "%.2f Mbit/s", ($2 - $1) * 8 / 1e6 / ($4 - $3) }')
-            [ $link = bad ] && [ $what != letter ] && m=$(python3 recovery.py <<<"$m")
-            say "$mode|$link|$p|$work|$m|$data|$(cat $T/use)"
-            v import -window root -resize 960x -quality 60 $T/compare-$mode-$link-$p-$work.jpg
-            [ $what = video ] && [ $k = 1 ] && [ $link != bad ] && {
+            [ $link = bad ] && [ -z "$count" ] && m=$(python3 recovery.py <<<"$m")
+            say "$kind|$link|$p|$work|$m|$data|$(cat $T/use)"
+            v import -window root -resize 960x -quality 60 $T/compare-$kind-$link-$p-$work.jpg
+            [ $what = video ] && [ $k = 1 ] && [ $wide = 1920 ] && [ $link != bad ] && [ $link != stairs ] && {
                 v $T/probe pictures 6 >$T/pics
-                say "$mode|$link|$p|quality|$(cd $T && python3 quality.py pics)"
+                say "$kind|$link|$p|quality|$(cd $T && python3 quality.py pics)"
                 rm -f $T/pics
             }
             [ $link = good ] || root link.sh good
@@ -116,6 +125,7 @@ links=" ${4:-good} "
 others=${links/ good / }
 others=${others/bandwidth/$bandwidth}
 others=${others/delay/$delay}
+others=${others/trouble/$trouble}
 for p in $2; do
     for what in $3; do
         broken=0

@@ -328,8 +328,10 @@ These goals are in `PLAN.md`, but `scripts/compare` can't test them yet. In this
 | A staircase of bandwidth | 50, 10, 2, 0.5, 2, 10 and 50 Mbit/s without a pause, 10 s each: freezes on the way down, and how long the picture takes to be good again on the way up | A link in `link.sh` that goes through them. `bandwidth` lifts the limit between its steps |
 | Trouble one at a time | 1% and 5% loss, 30 ms of uneven delay, and round trips of 150 and 250 ms, each alone and then together: freezes, delay of a key, frames, and how readable text is | More steps in `link.sh`. `bad` only has them in turns |
 | Office work at 500 kbit/s | Typing and scrolling in LibreOffice Writer and Calc, and opening menus. It has to stay smooth, and text readable | A table for Calc, and menus in `desk.sh` |
-| Sunshine with Moonlight | All tests above, on the GPU, with its key delay | `/dev/uinput` in the container for its keys, and a build of Moonlight |
-| Apollo, RustDesk and Parsec | The same | First check which of them can share a Linux desktop without an account |
+| Sunshine with Moonlight | All tests above, on the GPU, with its key delay | `/dev/uinput` for its keys, and a build of Moonlight. The keyboard it makes there belongs to the whole computer, so its keys must be kept away from the desktop outside the container |
+| Apollo with Moonlight | The same | As Sunshine. It has builds for Linux, but its virtual display is only for Windows, so it needs a desktop that is already there |
+| RustDesk | The same | Its direct access by address, which needs no account and no server. Not tried yet |
+| Parsec | None. Its documentation says that it can't share a Linux desktop, only connect from one. It also needs an account | Nothing |
 | A viewer on another computer | The good link again, for the load of each side without the other. A Mac will do: all products have a viewer for it, or use Chrome | A program for macOS that does what `probe.c` does on X11: it counts the pictures on the screen and presses keys. macOS asks the person to allow both. The container's ports have to be open to the local network, and both computers should be on a cable |
 
 A product that can't do a test gets a line that says so, and isn't left out.

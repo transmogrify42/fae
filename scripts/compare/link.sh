@@ -1,7 +1,8 @@
 #!/bin/bash
-# link.sh check | bad | good | STEP: changes the container's connection, as root in the container. All that it sends goes through
+# link.sh check | bad | stairs | good | STEP: changes the container's connection, as root in the container. All that it sends goes through
 # this, TCP and UDP alike, so every product meets the same trouble at the same time.
-# STEP is a bandwidth such as 250k or 20m, with a round trip of 40 ms, or a round trip such as 150ms, with 20 Mbit/s.
+# STEP is a bandwidth such as 250k or 20m, with a round trip of 40 ms, or a round trip such as 150ms, with 20 Mbit/s. Or one trouble
+# alone, with 20 Mbit/s and 40 ms: loss1, loss5 (percent), uneven (30 ms more or less). "together" is 1%, 30 ms and 150 ms at once.
 line() { # KBIT MS MORE...
     local rate=$1 delay=$2 packets
     shift 2
@@ -13,7 +14,11 @@ line() { # KBIT MS MORE...
 }
 case $1 in
 check) line 20000 40 2>/dev/null || { echo "This Linux has no netem (sch_netem), so only the link \"good\" works"; exit 1; } ;;
-good) pkill -f "link.sh bad"; tc qdisc del dev eth0 root 2>/dev/null; true ;;
+good) pkill -f "link.sh (bad|stairs)"; tc qdisc del dev eth0 root 2>/dev/null; true ;;
+loss*) line 20000 40 loss ${1#loss}% ;;
+uneven) line 20000 40 30ms ;;
+together) line 20000 150 30ms loss 1% ;;
+stairs) for rate in 50000 10000 2000 500 2000 10000 50000; do line $rate 40; sleep 10; done ;;
 *k) line ${1%k} 40 ;;
 *m) line ${1%m}000 40 ;;
 *ms) line 20000 ${1%ms} ;;
