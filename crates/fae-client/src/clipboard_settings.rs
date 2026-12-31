@@ -32,7 +32,7 @@ impl ClipboardSettings {
     pub fn draw(&mut self, ui: &mut Ui, state: &State) -> Option<Wish> {
         let mut wish = None;
         let mut settings = state.settings.clone();
-        let about = "Passwords from password managers are left out";
+        let about = "Saves what you copy, except from password managers";
         switch(ui, "Keep a history", about, &mut settings.is_on);
         if state.rules.on_server() && state.rules.this_computer {
             ui.add_space(6.0);
@@ -82,14 +82,19 @@ impl ClipboardSettings {
                 .map_or("", |(_, name)| name)
         };
         let all = DAYS.iter().map(|(days, _)| *days);
-        let about = "Cards in groups stay until deleted";
+        let about = "Deletes older cards, except those in groups";
         choice(ui, "Keep for", about, &mut days, all, |days| {
             name(days).into()
         });
         if days != before {
             settings.days = days;
         }
-        if self.asks_twice(ui, "Clear history", "Cards in groups stay", "Clear") {
+        if self.asks_twice(
+            ui,
+            "Clear history",
+            "Deletes all cards, except those in groups",
+            "Clear",
+        ) {
             wish = Some(Wish::Clear);
         }
         if settings != state.settings {

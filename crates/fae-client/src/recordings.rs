@@ -328,7 +328,7 @@ impl Recordings {
     pub fn page(&mut self, ui: &mut Ui) -> bool {
         if self.now.may_record {
             let mut is_on = !self.now.by.is_empty();
-            let about = "With voices. Everyone here sees that it’s on";
+            let about = "Records the screen and voices. Everyone here sees that it’s on";
             switch(ui, "Record this desktop", about, &mut is_on);
             if is_on == self.now.by.is_empty() {
                 self.remote.send(ToServer::Record(is_on));
@@ -346,7 +346,7 @@ impl Recordings {
                 OTHER => "Other".to_owned(),
                 minutes => capital(&hours(minutes)),
             };
-            let about = "Go back to what was on the screen";
+            let about = "Lets you go back to what was on the screen";
             choice(ui, "Time travel", about, &mut minutes, all, name);
             if minutes != before {
                 self.days = (minutes == OTHER).then(String::new);

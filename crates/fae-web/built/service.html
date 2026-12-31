@@ -154,7 +154,7 @@
         <label><span>Full screen <small id="full-keys"></small></span>
           <input type="checkbox" role="switch" name="full">
         </label>
-        <label id="sound" hidden><span>Sound <small>Hear what the desktop plays</small></span>
+        <label id="sound" hidden><span>Sound <small>Plays the desktop’s sound on this device</small></span>
           <input type="checkbox" role="switch" name="sound">
         </label>
         <div id="to-clipboard" hidden>
@@ -162,15 +162,15 @@
           <button type="button">Change</button>
         </div>
         <div id="other-devices" hidden>
-          <span>Open on another device <small>Scan a QR code or copy a link</small></span>
+          <span>Open on another device <small>Shows a QR code to scan and a link to copy</small></span>
           <button type="button">Show QR code</button>
         </div>
       </section>
       <section id="recording" hidden>
-        <label><span>Record this desktop <small>With voices. Everyone here sees that it’s on</small></span>
+        <label><span>Record this desktop <small>Records the screen and voices. Everyone here sees that it’s on</small></span>
           <input type="checkbox" role="switch" name="record">
         </label>
-        <label><span>Time travel <small>Go back to what was on the screen</small></span>
+        <label><span>Time travel <small>Lets you go back to what was on the screen</small></span>
           <select name="remember">
             <option value="0">Off</option>
             <option value="60">1 hour</option>
@@ -203,7 +203,7 @@
             <option value="2000">2 Mbit/s</option>
           </select>
         </label>
-        <label><span>Use less data <small>Colored text and fine lines look softer</small></span>
+        <label><span>Use less data <small>Softens colored text and fine lines to save data</small></span>
           <input type="checkbox" role="switch" name="less">
         </label>
         <div id="quality">
@@ -318,7 +318,7 @@
         <h2 id="clipboard-title">Clipboard</h2>
         <button type="button" class="close" aria-label="Close" title="Close"></button>
       </header>
-      <label><span><strong>Keep a history</strong><small>Passwords from password managers are left out</small></span>
+      <label><span><strong>Keep a history</strong><small>Saves what you copy, except from password managers</small></span>
         <input type="checkbox" role="switch" name="on">
       </label>
       <fieldset aria-label="Where to keep it">
@@ -334,7 +334,7 @@
         </div>
       </div>
       <div class="devices" role="group" aria-label="Devices"></div>
-      <label><span><strong>Keep for</strong><small>Cards in groups stay until deleted</small></span>
+      <label><span><strong>Keep for</strong><small>Deletes older cards, except those in groups</small></span>
         <select name="days">
           <option value="1">1 day</option>
           <option value="7">7 days</option>
@@ -342,7 +342,7 @@
           <option value="365">1 year</option>
         </select>
       </label>
-      <div><span><strong>Clear history</strong><small>Cards in groups stay</small></span>
+      <div><span><strong>Clear history</strong><small>Deletes all cards, except those in groups</small></span>
         <button type="button" class="clear">Clear</button>
       </div>
     </dialog>

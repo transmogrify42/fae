@@ -507,7 +507,9 @@ impl Settings {
             let is_on_all = self.has_several && !choices.one_monitor && choices.full_screen;
             if choices.size.is_none() && self.scale > 1.0 && !is_on_all {
                 let percent = (self.scale * 100.0).round();
-                let about = format!("If text gets small, set the desktop’s scaling to {percent}%");
+                let about = format!(
+                    "Uses every pixel of your screen. Some desktops then need {percent}% scaling"
+                );
                 switch(ui, "Sharper text", &about, &mut choices.all_pixels);
             }
         }
@@ -530,12 +532,12 @@ impl Settings {
         choice(ui, "Scroll speed", "", &mut choices.scrolling, all, name);
         if self.may_listen {
             let mut plays = !choices.is_muted;
-            let about = "Hear what the desktop plays";
+            let about = "Plays the desktop’s sound on this device";
             switch(ui, "Sound", about, &mut plays);
             choices.is_muted = !plays;
         }
         if parts.is_owner {
-            let about = "Scan a QR code or copy a link";
+            let about = "Shows a QR code to scan and a link to copy";
             let shows = setting(ui, "Open on another device", about, |ui| {
                 button(ui, "Show QR code", false, vec2(0.0, 32.0)).clicked()
             });
@@ -554,9 +556,9 @@ impl Settings {
         let limit = &mut choices.limit;
         let all = std::iter::once(0).chain(LIMITS.map(|limit| limit * 1000));
         choice(ui, "Speed limit", "", limit, all, name);
-        let about = "Colored text and fine lines look softer";
+        let about = "Softens colored text and fine lines to save data";
         switch(ui, "Use less data", about, &mut choices.less_data);
-        let about = "In a corner. A click on it shows more.";
+        let about = "Displays a statistics monitor in the lower right part of the screen";
         switch(ui, "Show performance", about, &mut choices.shows_numbers);
         ui.add_space(8.0);
         self.quality(ui, Colors::of(ui.ctx()));
@@ -729,15 +731,21 @@ pub fn switch(ui: &mut Ui, label: &str, about: &str, is_on: &mut bool) {
 /// What this is about, and what changes it on the right.
 pub fn setting<T>(ui: &mut Ui, label: &str, about: &str, what: impl FnOnce(&mut Ui) -> T) -> T {
     let colors = Colors::of(ui.ctx());
+    let small = |text: &str| RichText::new(text).size(13.0).color(colors.dim);
     row(ui, 48.0, |ui| {
-        ui.vertical(|ui| {
-            ui.add_space(4.0);
-            ui.spacing_mut().item_spacing.y = 1.0;
-            ui.label(label);
-            ui.label(RichText::new(about).size(13.0).color(colors.dim));
+        let all = ui.max_rect();
+        // What is on the right comes first, so that the text knows where to end.
+        let right = ui.with_layout(Layout::right_to_left(Align::Center), what);
+        let room = all.with_max_x(right.response.rect.left() - 12.0);
+        ui.scope_builder(egui::UiBuilder::new().max_rect(room), |ui| {
+            ui.vertical(|ui| {
+                ui.add_space(4.0);
+                ui.spacing_mut().item_spacing.y = 1.0;
+                ui.label(label);
+                ui.label(small(about));
+            });
         });
-        ui.with_layout(Layout::right_to_left(Align::Center), what)
-            .inner
+        right.inner
     })
 }
 

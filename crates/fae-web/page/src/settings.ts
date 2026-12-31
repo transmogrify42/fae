@@ -194,7 +194,7 @@ export class Settings {
     row.hidden = !this.#canResize || this.size !== undefined || devicePixelRatio <= 1;
     const percent = Math.round(devicePixelRatio * 100);
     row.querySelector("small")!.textContent =
-      `If text gets small, set the desktop’s scaling to ${percent}%`;
+      `Uses every pixel of your screen. Some desktops then need ${percent}% scaling`;
   }
 
   /** Whether the desktop is recorded now, and who may change that. */
