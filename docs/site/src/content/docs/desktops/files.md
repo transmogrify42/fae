@@ -45,9 +45,9 @@ Passwords copied from a password manager stay out of the history, as long as the
 
 ### Clipboard settings
 
-The settings of the history are in the toolbar, under **Settings** and then **Clipboard**. In a browser, choose **Change** next to **Clipboard history** there.
+The settings of the history are in the toolbar, under **Settings** and then **Clipboard**.
 
-**Keep a history** turns it off, so that copying only keeps the newest item again. **Keep for** changes the 30 days to anything from a day to a year, and **Clear history** deletes all cards at once, except those in groups.
+**Keep clipboard history** turns it off, so that copying only keeps the newest item again. **Keep history for** changes the 30 days to anything from a day to a year, and **Clear history** deletes all cards at once, except those in groups.
 
 The history is normally stored on the server, where it is encrypted and available from every device. To keep it off the server, choose **On this computer**. It is then separate from the history on the server, and the cards there stay where they are. [Clipboard history](/fae/administration/security/clipboard-history/) describes who can open the history on the server, and how to restrict that.
 

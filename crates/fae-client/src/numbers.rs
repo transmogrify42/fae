@@ -189,6 +189,21 @@ impl Numbers {
         self.history.back()?[metric as usize]
     }
 
+    /// The delay in the last minute, for the settings.
+    pub fn draw_delay(&self, ui: &mut Ui, height: f32) {
+        let colors = Colors::of(ui.ctx());
+        let size = vec2(ui.available_width(), height);
+        let (area, response) = ui.allocate_exact_size(size, Sense::hover());
+        response.widget_info(|| WidgetInfo::labeled(Role::Image, true, "Delay in the last minute"));
+        ui.painter().rect_filled(area, 14.0, colors.fill);
+        let look = Look {
+            line: colors.on,
+            ..Look::of(ui.ctx())
+        };
+        let inside = area.shrink2(vec2(12.0, 10.0));
+        self.graph(ui.painter(), inside, Delay, &look);
+    }
+
     /// In this corner. A click opens the menu, or closes it.
     pub fn draw(&mut self, context: &Context, free: Rect, chosen: &mut Metrics) {
         self.panes.clear();

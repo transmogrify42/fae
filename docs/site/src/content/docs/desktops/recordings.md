@@ -14,14 +14,14 @@ A recording has everything that is on the screen, also passwords that a program 
 
 ## Time travel
 
-Move the pointer to the top edge of the window, choose **Settings** in the toolbar, and choose under **Time travel** how much to keep, from an hour to forever. From then on, you can go back to anything on the
+Move the pointer to the top edge of the window, choose **Settings** in the toolbar, then **Screen recording**, and choose next to **Time travel** how much to keep, from an hour to forever. From then on, you can go back to anything on the
 screen.
 
 You have to turn on time travel only once. It continues in the virtual desktops that you start later.
 
 ## Timeline
 
-To go back, open the settings and choose **Show** next to **Recordings**. Time travel makes one recording for each day. Open one, and move the pointer along the timeline to find the moment:
+To go back, open **Screen recording** in the settings. In a browser, choose **Show** next to **Saved recordings** there. Time travel makes one recording for each day. Open one, and move the pointer along the timeline to find the moment:
 
 ![A timeline with a stretch of color for each program, and a small picture of the terminal that was open at that moment.](../../../assets/timeline.webp)
 

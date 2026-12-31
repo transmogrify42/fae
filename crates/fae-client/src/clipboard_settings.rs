@@ -2,7 +2,7 @@
 
 use crate::history::{State, Wish};
 use crate::settings::{choice, setting, switch};
-use crate::ui::{self, Colors, Icon, bold, button, ring};
+use crate::ui::{self, Colors, Icon, bold, button, danger_button, ring};
 use crate::unlocking::code_of;
 use egui::text::LayoutJob;
 use egui::{
@@ -33,7 +33,7 @@ impl ClipboardSettings {
         let mut wish = None;
         let mut settings = state.settings.clone();
         let about = "Saves what you copy, except from password managers";
-        switch(ui, "Keep a history", about, &mut settings.is_on);
+        switch(ui, "Keep clipboard history", about, &mut settings.is_on);
         if state.rules.on_server() && state.rules.this_computer {
             ui.add_space(6.0);
             let places = [
@@ -82,8 +82,8 @@ impl ClipboardSettings {
                 .map_or("", |(_, name)| name)
         };
         let all = DAYS.iter().map(|(days, _)| *days);
-        let about = "Deletes older cards, except those in groups";
-        choice(ui, "Keep for", about, &mut days, all, |days| {
+        let about = "Deletes older items, except those in groups";
+        choice(ui, "Keep history for", about, &mut days, all, |days| {
             name(days).into()
         });
         if days != before {
@@ -92,7 +92,7 @@ impl ClipboardSettings {
         if self.asks_twice(
             ui,
             "Clear history",
-            "Deletes all cards, except those in groups",
+            "Deletes all items, except those in groups",
             "Clear",
         ) {
             wish = Some(Wish::Clear);
@@ -112,9 +112,18 @@ impl ClipboardSettings {
         } else {
             does
         };
-        let is_clicked = setting(ui, label, about, |ui| {
-            button(ui, text, false, vec2(0.0, 32.0)).clicked()
+        ui.add_space(12.0);
+        let line = Stroke::new(1.0, Colors::of(ui.ctx()).fill_more);
+        let across = ui.max_rect().x_range();
+        ui.painter().hline(across, ui.cursor().top(), line);
+        ui.add_space(8.0);
+        let is_clicked = ui.scope(|ui| {
+            let red = Colors::of(ui.ctx()).problem;
+            ui.visuals_mut().override_text_color = Some(red);
+            let press = |ui: &mut Ui| danger_button(ui, text, vec2(0.0, 32.0)).clicked();
+            setting(ui, label, about, press)
         });
+        let is_clicked = is_clicked.inner;
         if is_clicked && self.is_sure.take().is_none() {
             self.is_sure = Some(Instant::now() + SURE);
             ui.ctx().request_repaint_after(SURE);
@@ -148,7 +157,7 @@ fn unlock_with(ui: &mut Ui, state: &State, wish: &mut Option<Wish>) {
         ),
         sealed,
     ];
-    let label = "Unlock with";
+    let label = "Unlock history with";
     setting(ui, label, "The history is encrypted on the server", |ui| {
         if state.is_turning {
             ui.label("Encrypting…");

@@ -20,33 +20,29 @@ between programs on your own computer.
 
 ## Scroll speed
 
-If the virtual desktop scrolls too fast or too slowly in the Fae app, choose **Settings** in the toolbar and pick another **Scroll speed**.
+If the virtual desktop scrolls too fast or too slowly choose **Settings** in the toolbar, then **Mouse and trackpad**, and move the slider under **Scroll speed**. You can try the speed on the list below it.
 
 ## Resolution
 
 Normally, the resolution is the same as the size of the window. On a large monitor, you get a lot of room but small text. With a lower resolution, everything is larger
 and less fits:
 
-![The same spreadsheet in the same window. Its text is larger with 1280 × 720 than with Automatic.](../../../assets/larger.webp)
+![The same spreadsheet in the same window. Its text is larger with 1280 × 720 than with Fit to window.](../../../assets/larger.webp)
 
-To change the resolution, move the pointer to the top edge of the window, choose **Settings** in the toolbar, and pick one under **Resolution**:
+To change the resolution, move the pointer to the top edge of the window, choose **Settings** in the toolbar, and pick one next to **Resolution**.
 
-![The top of the settings, with the list for the resolution marked.](../../../assets/resolution.webp)
+The resolution no longer changes with the size of the window. To go back, choose **Fit to window**.
 
-The resolution no longer changes with the size of the window. To go back, choose **Automatic**.
-
-On a high-resolution screen, such as a Mac's Retina display, text can look a little soft. Turn on **Sharper text** in the settings to use every pixel of your screen.
-With GNOME on Wayland, everything stays the same size. With other desktops everything gets smaller, so also raise the scaling in the virtual desktop's own display settings to the percentage shown under the switch.
+On a high-resolution screen, such as a Mac's Retina display, text can look a little soft. Turn on **Sharpen text** in the settings to use every pixel of your screen.
+With GNOME on Wayland, everything stays the same size. With other desktops everything gets smaller, so also raise the scaling in the virtual desktop's own display settings, on a Retina display to 200%.
 
 ## Phones and tablets
 
-To open the virtual desktop on your phone, go to the settings on your computer. Next to **Open on another device**, choose **Show QR code**, and scan it with the phone's camera:
-
-![The setting Open on another device, with the button Show QR code marked.](../../../assets/another-device.webp)
+To open the virtual desktop on your phone, go to the settings on your computer, choose **Open on another device**, and scan the QR code with the phone's camera.
 
 The code works once, within 10 minutes. Don't let anyone else scan it, because it can give full control of your virtual desktop.
 
-For a computer without a camera, choose **Copy link** next to the code, send the link to yourself, and open it on that computer.
+For a computer without a camera, choose **Copy link** below the code, send the link to yourself, and open it on that computer.
 
 On the phone, you see the whole virtual desktop, so everything is small at first:
 

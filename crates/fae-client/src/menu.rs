@@ -179,16 +179,19 @@ impl Menus {
             items.checked(&view, name, Choice::Panel(place))?;
         }
         view.append(&line())?;
-        items.checked(&view, "Show Frame Rate and Delay", Choice::Numbers)?;
+        items.checked(&view, "Show Performance Monitor", Choice::Numbers)?;
 
         let settings = menu("Settings")?;
-        for page in [
-            Page::General,
-            Page::Connection,
-            Page::Devices,
-            Page::Recording,
+        for (name, page) in [
+            ("Display", Page::Display),
+            ("Mouse and Trackpad", Page::Mouse),
+            ("Sound and Devices", Page::Sound),
+            ("Connection", Page::Connection),
+            ("Clipboard", Page::Clipboard),
+            ("Screen Recording", Page::Recording),
+            ("Open on Another Device", Page::AnotherDevice),
         ] {
-            items.plain(&settings, page.name(), Choice::Settings(Some(page)), None)?;
+            items.plain(&settings, name, Choice::Settings(Some(page)), None)?;
         }
 
         let window = menu("Window")?;

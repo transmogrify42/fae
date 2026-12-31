@@ -254,8 +254,19 @@ pub fn find() -> Vec<Found> {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         name.starts_with("cu.") && !OTHERS.contains(&&*name)
     });
+    #[cfg(target_os = "linux")]
+    paths.retain(|path| is_there(path));
     paths.sort();
     paths.into_iter().map(describe).collect()
+}
+
+/// Linux has names for more ports than there are. Some are only for programs, and the type of
+/// those that no chip has is zero.
+#[cfg(target_os = "linux")]
+fn is_there(path: &Path) -> bool {
+    let about = Path::new("/sys/class/tty").join(path.file_name().unwrap_or_default());
+    let kind = std::fs::read_to_string(about.join("type"));
+    about.join("device").exists() && kind.map_or(true, |kind| kind.trim() != "0")
 }
 
 fn describe(path: PathBuf) -> Found {

@@ -148,85 +148,145 @@
         <p class="about" role="status"></p>
       </div>
     </dialog>
-    <dialog id="settings" autofocus aria-labelledby="settings-title">
+    <dialog id="settings" autofocus aria-label="Settings">
+      <nav role="tablist" aria-label="Settings">
+        <h2>Settings</h2>
+        <button type="button" role="tab" id="tab-display" value="display" aria-controls="page-display"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.500" y="3.500" width="15" height="10" rx="1.500"/><path d="M7 17h6M10 13.500V17"/></svg>Display</button>
+        <button type="button" role="tab" id="tab-mouse" value="mouse" aria-controls="page-mouse"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="5.500" y="2.500" width="9" height="15" rx="4.500"/><path d="M10 5.500v3"/></svg>Mouse and trackpad</button>
+        <button type="button" role="tab" id="tab-sound" value="sound" aria-controls="page-sound"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 8v4h3l4 3.500v-11L6 8zM13 7.500a3.500 3.500 0 0 1 0 5M15 5a7 7 0 0 1 0 10"/></svg>Sound</button>
+        <button type="button" role="tab" id="tab-connection" value="connection" aria-controls="page-connection"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2.500 8a11 11 0 0 1 15 0M5 11a7.500 7.500 0 0 1 10 0M7.500 14a4 4 0 0 1 5 0M10 17h.01"/></svg>Connection</button>
+        <button type="button" role="tab" id="tab-clipboard" value="clipboard" aria-controls="page-clipboard"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="4" width="12" height="13.500" rx="2"/><path d="M7.500 4V2.500h5V4"/></svg>Clipboard</button>
+        <button type="button" role="tab" id="tab-recording" value="recording" aria-controls="page-recording"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.500"/><circle class="middle" cx="10" cy="10" r="3"/></svg>Screen recording</button>
+        <button type="button" role="tab" id="tab-another" value="another" aria-controls="page-another"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10.500 11h-8V3H13v3M5 14h4.500"/><rect x="12" y="8" width="5.500" height="9" rx="1.500"/></svg>Open on another device</button>
+      </nav>
       <header>
-        <h2 id="settings-title">Settings</h2>
+        <h2 id="settings-title"></h2>
         <button type="button" class="close" aria-label="Close" title="Close"></button>
       </header>
-      <section>
-        <label id="resolutions">Resolution
-          <select name="resolution"><option value="">Automatic</option></select>
-        </label>
-        <label id="sharp" hidden><span>Sharper text <small></small></span>
-          <input type="checkbox" role="switch" name="sharp">
-        </label>
-        <label><span>Full screen <small id="full-keys"></small></span>
-          <input type="checkbox" role="switch" name="full">
-        </label>
-        <label id="sound" hidden><span>Sound <small>Plays the desktop’s sound on this device</small></span>
-          <input type="checkbox" role="switch" name="sound">
-        </label>
-        <div id="to-clipboard" hidden>
-          <span>Clipboard history <small id="clipboard-keys"></small></span>
-          <button type="button">Change</button>
-        </div>
-        <div id="other-devices" hidden>
-          <span>Open on another device <small>Shows a QR code to scan and a link to copy</small></span>
-          <button type="button">Show QR code</button>
-        </div>
-      </section>
-      <section id="recording" hidden>
-        <label><span>Record this desktop <small>Records the screen and voices. Everyone here sees that it’s on</small></span>
-          <input type="checkbox" role="switch" name="record">
-        </label>
-        <label><span>Time travel <small>Lets you go back to what was on the screen</small></span>
-          <select name="remember">
-            <option value="0">Off</option>
-            <option value="60">1 hour</option>
-            <option value="240">4 hours</option>
-            <option value="480">8 hours</option>
-            <option value="1440">1 day</option>
-            <option value="10080">1 week</option>
-            <option value="43200">1 month</option>
-            <option value="525600">1 year</option>
-            <option value="4294967295">Forever</option>
-            <option value="other">Other</option>
-          </select>
-        </label>
-        <label class="days" hidden>Days to keep
-          <input type="number" name="days" min="1" step="1" inputmode="numeric">
-        </label>
-        <div class="to-recordings">
-          <span>Recordings <small>Watch or delete them</small></span>
-          <button type="button">Show</button>
-        </div>
-      </section>
-      <section>
-        <label>Speed limit
-          <select name="limit">
-            <option value="0">None</option>
-            <option value="50000">50 Mbit/s</option>
-            <option value="20000">20 Mbit/s</option>
-            <option value="10000">10 Mbit/s</option>
-            <option value="5000">5 Mbit/s</option>
-            <option value="2000">2 Mbit/s</option>
-          </select>
-        </label>
-        <label><span>Use less data <small>Softens colored text and fine lines to save data</small></span>
-          <input type="checkbox" role="switch" name="less">
-        </label>
-        <div id="quality">
-          <strong></strong>
-          <dl>
-            <div><dt>Delay</dt><dd></dd></div>
-            <div><dt>Frames</dt><dd></dd></div>
-            <div><dt>Dropped</dt><dd></dd></div>
-            <div><dt>Data</dt><dd></dd></div>
-            <div><dt>Encoder</dt><dd></dd></div>
-            <div><dt>Server</dt><dd></dd></div>
-          </dl>
-        </div>
-      </section>
+      <div>
+        <section id="page-display" role="tabpanel" aria-labelledby="tab-display" hidden>
+          <fieldset class="ways" aria-label="Show the desktop">
+            <label><input type="radio" name="way" value="window"><svg viewBox="0 0 120 50" aria-hidden="true"><rect x="33" y="4" width="54" height="36" rx="4"/><path d="M53 47h14M60 40v7"/><rect class="desktop" x="47" y="13.500" width="26" height="17" rx="2"/></svg><span>In a window</span></label>
+            <label><input type="radio" name="way" value="full"><svg viewBox="0 0 120 50" aria-hidden="true"><rect x="33" y="4" width="54" height="36" rx="4"/><path d="M53 47h14M60 40v7"/><rect class="desktop" x="37" y="8" width="46" height="28" rx="1.500"/></svg><span>Full screen</span><small id="full-keys"></small></label>
+          </fieldset>
+          <label id="resolutions">Resolution
+            <select name="resolution"><option value="">Fit to window</option></select>
+          </label>
+          <label id="sharp" hidden><span>Sharpen text <small>Makes text less blurry on high-resolution screens, such as Retina displays</small></span>
+            <input type="checkbox" role="switch" name="sharp">
+          </label>
+        </section>
+        <section id="page-mouse" role="tabpanel" aria-labelledby="tab-mouse" hidden>
+          <label for="scroll-speed">Scroll speed</label>
+          <div class="speed">
+            <span>Slow</span>
+            <input type="range" id="scroll-speed" name="scrolling" min="-100" max="100" step="10">
+            <span>Fast</span>
+            <output for="scroll-speed"></output>
+          </div>
+          <small>Scroll here to try it</small>
+          <div class="try"></div>
+        </section>
+        <section id="page-sound" role="tabpanel" aria-labelledby="tab-sound" hidden>
+          <label>Forward remote desktops sound
+            <input type="checkbox" role="switch" name="sound">
+          </label>
+        </section>
+        <section id="page-connection" role="tabpanel" aria-labelledby="tab-connection" hidden>
+          <h3>Data use</h3>
+          <label><span>Connection speed limit <small>Sets the most data Fae may use per second</small></span>
+            <select name="limit">
+              <option value="0">No limit</option>
+              <option value="50000">50 Mbit/s</option>
+              <option value="20000">20 Mbit/s</option>
+              <option value="10000">10 Mbit/s</option>
+              <option value="5000">5 Mbit/s</option>
+              <option value="2000">2 Mbit/s</option>
+            </select>
+          </label>
+          <label><span>Use less data <small>Reduces network bandwidth by lowering the image quality</small></span>
+            <input type="checkbox" role="switch" name="less">
+          </label>
+          <h3>Performance</h3>
+          <div id="quality">
+            <p>Delay in the last minute <strong></strong></p>
+            <svg viewBox="0 0 59 100" preserveAspectRatio="none" role="img" aria-label="Delay in the last minute"><polyline/></svg>
+            <dl>
+              <div><dt>Picture quality</dt><dd></dd></div>
+              <div><dt>Frame rate</dt><dd></dd></div>
+              <div><dt>Dropped frames</dt><dd></dd></div>
+              <div><dt>Data rate</dt><dd></dd></div>
+              <div><dt>Video encoding</dt><dd></dd></div>
+              <div><dt>Server load</dt><dd></dd></div>
+            </dl>
+          </div>
+        </section>
+        <section id="page-clipboard" role="tabpanel" aria-labelledby="tab-clipboard" hidden>
+          <label><span>Keep clipboard history <small>Saves what you copy, except from password managers</small></span>
+            <input type="checkbox" role="switch" name="on">
+          </label>
+          <fieldset aria-label="Where to keep it">
+            <label><input type="radio" name="where" value="server"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.500" y="4" width="17" height="7" rx="2"/><rect x="3.500" y="13" width="17" height="7" rx="2"/><path d="M7 7.500h.01M7 16.500h.01M11 7.500h6M11 16.500h6"/></svg><strong>On the server</strong><small>On all your devices</small></label>
+            <label><input type="radio" name="where" value="here"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.500" y="5" width="15" height="10.500" rx="1.800"/><path d="M2.500 18.800h19"/></svg><strong>In this browser</strong><small>Only on this computer</small></label>
+          </fieldset>
+          <div class="unlocking row"><span>Unlock history with <small>The history is encrypted on the server</small></span>
+            <button type="button" popovertarget="ways" aria-haspopup="menu"></button>
+            <div id="ways" popover role="menu" aria-label="Unlock history with">
+              <button type="button" role="menuitemradio" value="signIn"><strong>Your sign-in</strong><small>Opens on any device. Nothing is lost if you replace your password or certificate</small></button>
+              <button type="button" role="menuitemradio" value="certificate"><strong>Your certificate</strong><small>Only you can open it. Nobody can recover it if you lose the certificate</small></button>
+              <p>You can change this in the Fae app</p>
+            </div>
+          </div>
+          <div class="devices" role="group" aria-label="Devices"></div>
+          <label><span>Keep history for <small>Deletes older items, except those in groups</small></span>
+            <select name="days">
+              <option value="1">1 day</option>
+              <option value="7">7 days</option>
+              <option value="30">30 days</option>
+              <option value="365">1 year</option>
+            </select>
+          </label>
+          <div class="danger row"><span>Clear history <small>Deletes all items, except those in groups</small></span>
+            <button type="button" class="clear">Clear</button>
+          </div>
+        </section>
+        <section id="page-recording" role="tabpanel" aria-labelledby="tab-recording" hidden>
+          <label><span>Record this desktop <small>Records the screen and sound of the remote desktop</small></span>
+            <input type="checkbox" role="switch" name="record">
+          </label>
+          <label><span>Time travel <small>Go back to any moment and find anything that was on your screen</small></span>
+            <select name="remember">
+              <option value="0">Off</option>
+              <option value="60">1 hour</option>
+              <option value="240">4 hours</option>
+              <option value="480">8 hours</option>
+              <option value="1440">1 day</option>
+              <option value="10080">1 week</option>
+              <option value="43200">1 month</option>
+              <option value="525600">1 year</option>
+              <option value="4294967295">Forever</option>
+              <option value="other">Other</option>
+            </select>
+          </label>
+          <label class="days" hidden>Days to keep
+            <input type="number" name="days" min="1" step="1" inputmode="numeric">
+          </label>
+          <div class="to-recordings row">
+            <span>Saved recordings <small>Watch or delete earlier recordings</small></span>
+            <button type="button">Show</button>
+          </div>
+        </section>
+        <section id="page-another" role="tabpanel" aria-labelledby="tab-another" hidden>
+          <p class="unreachable">The network can’t reach this desktop, because it was started with --local.</p>
+          <img alt="A QR code with the link">
+          <div>
+            <p>Scan this with your phone, or open the link on another computer.</p>
+            <small class="secret">The link works once, within 10 minutes. Whoever opens it gets full control of your desktop, so don’t share it.</small>
+            <small class="open">You sign in there as you did here.</small>
+            <button type="button" class="copy">Copy link</button>
+          </div>
+        </section>
+      </div>
     </dialog>
     <dialog id="recordings" autofocus aria-labelledby="recordings-title">
       <header>
@@ -321,53 +381,6 @@
         <div class="paper" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Text" spellcheck="false"></div>
       </form>
       <div class="menu" popover role="menu" aria-label="Card"></div>
-    </dialog>
-    <dialog id="clipboard-settings" autofocus aria-labelledby="clipboard-title">
-      <header>
-        <h2 id="clipboard-title">Clipboard</h2>
-        <button type="button" class="close" aria-label="Close" title="Close"></button>
-      </header>
-      <label><span><strong>Keep a history</strong><small>Saves what you copy, except from password managers</small></span>
-        <input type="checkbox" role="switch" name="on">
-      </label>
-      <fieldset aria-label="Where to keep it">
-        <label><input type="radio" name="where" value="server"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.500" y="4" width="17" height="7" rx="2"/><rect x="3.500" y="13" width="17" height="7" rx="2"/><path d="M7 7.500h.01M7 16.500h.01M11 7.500h6M11 16.500h6"/></svg><strong>On the server</strong><small>On all your devices</small></label>
-        <label><input type="radio" name="where" value="here"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.500" y="5" width="15" height="10.500" rx="1.800"/><path d="M2.500 18.800h19"/></svg><strong>In this browser</strong><small>Only on this computer</small></label>
-      </fieldset>
-      <div class="unlocking"><span><strong>Unlock with</strong><small>The history is encrypted on the server</small></span>
-        <button type="button" popovertarget="ways" aria-haspopup="menu"></button>
-        <div id="ways" popover role="menu" aria-label="Unlock with">
-          <button type="button" role="menuitemradio" value="signIn"><strong>Your sign-in</strong><small>Opens on any device. Nothing is lost if you replace your password or certificate</small></button>
-          <button type="button" role="menuitemradio" value="certificate"><strong>Your certificate</strong><small>Only you can open it. Nobody can recover it if you lose the certificate</small></button>
-          <p>You can change this in the Fae app</p>
-        </div>
-      </div>
-      <div class="devices" role="group" aria-label="Devices"></div>
-      <label><span><strong>Keep for</strong><small>Deletes older cards, except those in groups</small></span>
-        <select name="days">
-          <option value="1">1 day</option>
-          <option value="7">7 days</option>
-          <option value="30">30 days</option>
-          <option value="365">1 year</option>
-        </select>
-      </label>
-      <div><span><strong>Clear history</strong><small>Deletes all cards, except those in groups</small></span>
-        <button type="button" class="clear">Clear</button>
-      </div>
-    </dialog>
-    <dialog id="another-device" autofocus aria-labelledby="another-device-title">
-      <header>
-        <h2 id="another-device-title">Open on another device</h2>
-        <button type="button" class="close" aria-label="Close" title="Close"></button>
-      </header>
-      <p class="unreachable">The network can’t reach this desktop, because it was started with --local.</p>
-      <img alt="A QR code with the link">
-      <div>
-        <p>Scan this with your phone, or open the link on another computer.</p>
-        <small class="secret">It works once, in the next 10 minutes, and gives full control. Show it to nobody.</small>
-        <small class="open">You sign in there as you did here.</small>
-        <button type="button" class="copy">Copy link</button>
-      </div>
     </dialog>
   </div>
   <div id="side" role="region" aria-label="Chat" hidden>

@@ -247,8 +247,7 @@ fn parse_choices(text: &str) -> Choices {
             Some(("numbers", "show")) => choices.shows_numbers = true,
             Some(("metrics", chosen)) => choices.metrics = Metrics::parse(chosen),
             Some(("scrolling", speed)) => {
-                let mut all = Scrolling::ALL.into_iter();
-                choices.scrolling = all.find(|one| one.name() == speed).unwrap_or_default();
+                choices.scrolling = Scrolling::new(speed.parse().unwrap_or(0));
             }
             Some(("sound", "off")) => choices.is_muted = true,
             Some(("panel", "dock")) => choices.place = Place::Dock,
@@ -296,7 +295,7 @@ fn print_choices(choices: &Choices) -> String {
         text += &format!("metrics {}\n", choices.metrics.print());
     }
     if choices.scrolling != Scrolling::default() {
-        text += &format!("scrolling {}\n", choices.scrolling.name());
+        text += &format!("scrolling {}\n", choices.scrolling.speed());
     }
     if choices.is_muted {
         text += "sound off\n";
@@ -393,7 +392,7 @@ mod tests {
             less_data: true,
             shows_numbers: true,
             metrics: Metrics::parse("delay,cpu"),
-            scrolling: Scrolling::Slow,
+            scrolling: Scrolling::new(-30),
             is_muted: true,
             full_screen: false,
             one_monitor: false,

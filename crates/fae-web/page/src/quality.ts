@@ -1,13 +1,13 @@
 import type { Quality } from "./between.ts";
 
-/** What to say about the picture: first how good it is, then what the page shows below. */
+/** What to say about the picture: in the order of the page. */
 export function describe(quality: Quality, isLess: boolean, isFullColor: boolean): string[] {
-  const { delay, framesPerSecond, dropped, kilobitsPerSecond, limit, isOnGpu, processor, graphics } = quality;
-  let state = "Full quality";
+  const { framesPerSecond, dropped, kilobitsPerSecond, limit, isOnGpu, processor, graphics } = quality;
+  let state = "Full";
   if (limit === "person") {
-    state = "Your speed limit is lowering the quality";
+    state = "Lowered by your limit";
   } else if (limit === "connection") {
-    state = "Your connection is lowering the quality";
+    state = "Slow connection";
   } else if (isLess) {
     state = "Using less data";
   } else if (!isFullColor) {
@@ -17,7 +17,6 @@ export function describe(quality: Quality, isLess: boolean, isFullColor: boolean
     busy < 0 ? [] : [`${name} ${Math.round(busy * 100)}%`];
   return [
     state,
-    `${Math.round(delay)} ms`,
     `${Math.round(framesPerSecond)} per second`,
     // Even one shows.
     `${Math.ceil(dropped * 100)}%`,

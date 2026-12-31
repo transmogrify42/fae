@@ -6,13 +6,14 @@ use egui::epaint::text::{
     VariationCoords,
 };
 use egui::{
-    Align, Align2, Color32, CornerRadius, FontFamily, FontId, Frame, LayerId, Layout, Margin,
-    Order, Painter, Popup, Pos2, Rect, RectAlign, Response, Role, Sense, Shadow, Stroke,
+    Align, Align2, Color32, CornerRadius, EventFilter, FontFamily, FontId, Frame, LayerId, Layout,
+    Margin, Order, Painter, Popup, Pos2, Rect, RectAlign, Response, Role, Sense, Shadow, Stroke,
     StrokeKind, Theme, Ui, Vec2, ViewportId, WidgetInfo, pos2, vec2,
 };
 use egui_system_font_provider::SystemFontProvider;
 use egui_winit::accesskit_winit;
 use fontique::{Collection, GenericFamily, QueryFamily, SourceCache};
+use std::ops::RangeInclusive;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 use winit::event::WindowEvent;
@@ -456,6 +457,16 @@ pub fn button(ui: &mut Ui, text: &str, is_main: bool, size: Vec2) -> Response {
     } else {
         (colors.fill, colors.text)
     };
+    filled_button(ui, text, fill, letters, size)
+}
+
+/// For what can't be undone.
+pub fn danger_button(ui: &mut Ui, text: &str, size: Vec2) -> Response {
+    let colors = Colors::of(ui.ctx());
+    filled_button(ui, text, colors.problem, colors.panel, size)
+}
+
+fn filled_button(ui: &mut Ui, text: &str, fill: Color32, letters: Color32, size: Vec2) -> Response {
     let text_size = if size.y < 32.0 { 14.0 } else { 15.0 };
     let galley = (ui.painter()).layout_no_wrap(text.to_owned(), bold(text_size), letters);
     let size = vec2(size.x.max(galley.size().x + 28.0), size.y);
@@ -579,6 +590,48 @@ pub fn toggle(ui: &mut Ui, label: &str, is_on: &mut bool) {
     ring(ui, &response, 13.0);
 }
 
+/// From left to right, in steps. The arrow keys move it too.
+pub fn slider(
+    ui: &mut Ui,
+    label: &str,
+    width: f32,
+    value: &mut f32,
+    range: RangeInclusive<f32>,
+    step: f32,
+) {
+    const KNOB: f32 = 9.0;
+    let colors = Colors::of(ui.ctx());
+    let (area, response) = ui.allocate_exact_size(vec2(width, 28.0), Sense::click_and_drag());
+    let track = area.x_range().shrink(KNOB);
+    if let Some(place) = response.interact_pointer_pos() {
+        *value = egui::remap_clamp(place.x, track, range.clone());
+    }
+    if response.has_focus() {
+        let arrows = EventFilter {
+            horizontal_arrows: true,
+            ..Default::default()
+        };
+        ui.memory_mut(|memory| memory.set_focus_lock_filter(response.id, arrows));
+        let keys = [(egui::Key::ArrowLeft, -step), (egui::Key::ArrowRight, step)];
+        for (key, by) in keys {
+            if pressed(ui, key) {
+                *value += by;
+            }
+        }
+    }
+    *value = ((*value / step).round() * step).clamp(*range.start(), *range.end());
+    response.widget_info(|| WidgetInfo::slider(true, f64::from(*value), label));
+    let middle = area.center().y;
+    let knob = pos2(egui::remap(*value, range, track), middle);
+    let line =
+        |from: f32, to: f32| Rect::from_min_max(pos2(from, middle - 3.0), pos2(to, middle + 3.0));
+    let painter = ui.painter();
+    painter.rect_filled(line(area.left(), area.right()), 3.0, colors.fill_more);
+    painter.rect_filled(line(area.left(), knob.x), 3.0, colors.on);
+    painter.circle_filled(knob, KNOB, colors.on);
+    ring(ui, &response, 13.0);
+}
+
 /// Someone, as others see them.
 #[derive(Clone, Copy)]
 pub struct Face<'a> {
@@ -670,7 +723,6 @@ const PHONE: [(f32, f32); 39] = [
 pub enum Icon {
     Gear,
     Connection,
-    Plug,
     React,
     Reply,
     Edit,
@@ -713,6 +765,11 @@ pub enum Icon {
     Check,
     Server,
     Computer,
+    Monitor,
+    /// Something larger and something smaller.
+    Devices,
+    Mouse,
+    Sound,
     DockLeft,
     DockRight,
     DockBottom,
@@ -757,11 +814,6 @@ impl Icon {
                     arc(10.0, 15.0, radius, 0.625, 0.875);
                 }
                 painter.circle_filled(at(10.0, 15.0), 1.2 * scale, stroke.color);
-            }
-            Self::Plug => {
-                rectangle((5.5, 7.0), (14.5, 13.5), 2.0);
-                line(&[(8.0, 7.0), (8.0, 3.0), (12.0, 3.0), (12.0, 7.0)]);
-                line(&[(10.0, 13.5), (10.0, 17.5)]);
             }
             Self::React => {
                 painter.circle_stroke(middle, 7.5 * scale, stroke);
@@ -998,6 +1050,39 @@ impl Icon {
             Self::Computer => {
                 rectangle((3.5, 3.5), (16.5, 13.0), 1.5);
                 line(&[(1.5, 16.0), (18.5, 16.0)]);
+            }
+            Self::Monitor => {
+                rectangle((2.5, 3.5), (17.5, 13.5), 1.5);
+                line(&[(10.0, 13.5), (10.0, 17.0)]);
+                line(&[(7.0, 17.0), (13.0, 17.0)]);
+            }
+            Self::Devices => {
+                line(&[
+                    (10.5, 11.0),
+                    (2.5, 11.0),
+                    (2.5, 3.0),
+                    (13.0, 3.0),
+                    (13.0, 6.0),
+                ]);
+                line(&[(5.0, 14.0), (9.5, 14.0)]);
+                rectangle((12.0, 8.0), (17.5, 17.0), 1.5);
+            }
+            Self::Mouse => {
+                rectangle((5.5, 2.5), (14.5, 17.5), 4.5);
+                line(&[(10.0, 5.5), (10.0, 8.5)]);
+            }
+            Self::Sound => {
+                line(&[
+                    (3.0, 8.0),
+                    (3.0, 12.0),
+                    (6.0, 12.0),
+                    (10.0, 15.5),
+                    (10.0, 4.5),
+                    (6.0, 8.0),
+                    (3.0, 8.0),
+                ]);
+                arc(10.0, 10.0, 4.0, -0.12, 0.12);
+                arc(10.0, 10.0, 7.5, -0.12, 0.12);
             }
             Self::Search => {
                 painter.circle_stroke(at(8.5, 8.5), 5.5 * scale, stroke);

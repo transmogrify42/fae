@@ -166,8 +166,7 @@ test("the settings say what lowers the quality", () => {
     graphics: -1,
   } as const;
   assert.deepEqual(describe(quality, false, true), [
-    "Full quality",
-    "12 ms",
+    "Full",
     "60 per second",
     "1%",
     "12.3 Mbit/s",
@@ -178,8 +177,8 @@ test("the settings say what lowers the quality", () => {
     describe({ ...quality, limit }, isLess, isFull)[0];
   assert.equal(state("nothing", false, false), "Reduced color");
   assert.equal(state("nothing", true, false), "Using less data");
-  assert.equal(state("connection", true, false), "Your connection is lowering the quality");
-  assert.equal(state("person", true, false), "Your speed limit is lowering the quality");
+  assert.equal(state("connection", true, false), "Slow connection");
+  assert.equal(state("person", true, false), "Lowered by your limit");
 });
 
 test("messages of one person are together for a while", () => {

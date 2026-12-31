@@ -1,33 +1,28 @@
-// The window where someone decides about the history of their clipboard.
+// The page of the settings where someone decides about the history of their clipboard.
 
 import type { Holder } from "./clippings.ts";
-import * as dialog from "./dialog.ts";
 import type { Keeping } from "./keeping.ts";
 
 /** How long the question stays whether someone is sure. */
 const SURE = 6000;
 
 export class ClipboardSettings {
-  #window = document.querySelector<HTMLDialogElement>("#clipboard-settings")!;
+  #page = document.querySelector<HTMLElement>("#page-clipboard")!;
   #isOn = this.#find<HTMLInputElement>("[name=on]");
   #days = this.#find<HTMLSelectElement>("[name=days]");
   #clear = this.#find<HTMLButtonElement>(".clear");
   #isSure: number | undefined;
-  #places = [...this.#window.querySelectorAll<HTMLInputElement>("[name=where]")];
+  #places = [...this.#page.querySelectorAll<HTMLInputElement>("[name=where]")];
   #where = this.#find<HTMLElement>("fieldset");
   #unlocking = this.#find<HTMLElement>(".unlocking");
   #sealed = this.#find<HTMLElement>("[value=certificate]");
   #devices = this.#find<HTMLElement>(".devices");
   #keeping: Keeping;
   onClear = (): void => {};
-  onClose = (): void => {};
 
   constructor(keeping: Keeping) {
     this.#keeping = keeping;
-    dialog.setUp(this.#window, () => {
-      this.#stopAsking();
-      this.onClose();
-    });
+    this.#page.closest("dialog")!.addEventListener("close", () => this.#stopAsking());
     const set = (): void => keeping.set({ isOn: this.#isOn.checked, days: Number(this.#days.value) });
     this.#isOn.addEventListener("change", set);
     this.#days.addEventListener("change", set);
@@ -46,7 +41,7 @@ export class ClipboardSettings {
   }
 
   #find<Kind extends HTMLElement>(what: string): Kind {
-    return this.#window.querySelector<Kind>(what)!;
+    return this.#page.querySelector<Kind>(what)!;
   }
 
   #stopAsking(): void {
@@ -94,7 +89,7 @@ export class ClipboardSettings {
 
   /** Another device or certificate that opens a sealed history, or asks for that. */
   #device(holder: Holder & { code: string }): HTMLElement {
-    const [row, about, name, small] = ["div", "span", "strong", "small"].map((tag) => document.createElement(tag));
+    const [row, about, small] = ["div", "span", "small"].map((tag) => document.createElement(tag));
     const button = (text: string, act: () => void): HTMLElement => {
       const button = document.createElement("button");
       button.type = "button";
@@ -104,25 +99,16 @@ export class ClipboardSettings {
       return button;
     };
     const asks = holder.wrapped === "";
-    name!.textContent = holder.name;
+    row!.className = "row";
     small!.textContent = asks
       ? `Allow it if it shows ${holder.code}`
       : `This ${holder.isCertificate ? "certificate" : "device"} opens your history`;
-    about!.append(name!, small!);
+    about!.append(holder.name, small!);
     row!.append(about!);
     if (asks) {
       row!.append(button("Allow", () => this.#keeping.allow(holder)));
     }
     row!.append(button("Remove", () => this.#keeping.forbid(holder)));
     return row!;
-  }
-
-  open(): void {
-    this.show();
-    this.#window.showModal();
-  }
-
-  close(): void {
-    this.#window.close();
   }
 }

@@ -7,9 +7,9 @@ Fae keeps a [history of what people copy](/fae/desktops/files/#copy-and-paste), 
 
 ## Choosing who holds the key
 
-The owner of a history decides who holds its key. In the Fae app, the choice is in the toolbar under **Settings**, **Clipboard**, **Unlock with**:
+The owner of a history decides who holds its key. In the Fae app, the choice is in the toolbar under **Settings**, **Clipboard**, **Unlock history with**:
 
-![The clipboard settings in the Fae app. The menu Unlock with is open, and Your sign-in is selected.](../../../../assets/clipboard-settings.webp)
+![The clipboard settings in the Fae app. The menu Unlock history with is open, and Your sign-in is selected.](../../../../assets/clipboard-settings.webp)
 
 With **Your sign-in**, which is selected at first, the server holds the key. The history opens on every device after signing in, and it isn't lost when a password or certificate is replaced. However, an administrator of the server can open it too, because the key is stored next to it.
 

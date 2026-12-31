@@ -312,7 +312,7 @@ function stopNews(): void {
   news = undefined;
 }
 
-const settings = new Settings(IS_MAC ? "Control-Command-F" : "Ctrl+Alt+Enter", tell);
+const settings = new Settings(IS_MAC ? "⌃⌘F" : "Ctrl+Alt+Enter", tell);
 settings.onResize = () => {
   people.stopFitting();
   fitDesktop();
@@ -324,8 +324,7 @@ const anotherDevice = new AnotherDevice(
   isTunnel ? "" : `fae://${location.hostname}:${location.port || 443}`,
   tell,
 );
-anotherDevice.onClose = takeKeyboard;
-settings.onCode = () => anotherDevice.open();
+settings.onCode = () => anotherDevice.ask();
 
 const recordings = new Recordings(tell);
 recordings.onClose = takeKeyboard;
@@ -399,7 +398,6 @@ strip.onPaste = (card) =>
 const desk = new Desk((about, data) => tell({ does: "clippings", about: JSON.stringify(about), data }));
 const keeping = new Keeping(desk);
 const clipboardSettings = new ClipboardSettings(keeping);
-clipboardSettings.onClose = takeKeyboard;
 clipboardSettings.onClear = () => ask(() => keeping.clear());
 keeping.onProblem = say;
 keeping.onChange = () => {
@@ -409,6 +407,7 @@ keeping.onChange = () => {
     for (const button of toClipboard) {
       button.hidden = !keeping.history;
     }
+    settings.hasClipboard = keeping.history !== undefined;
   });
 };
 
@@ -461,11 +460,8 @@ function openStrip(): void {
     strip.open();
   }
 }
-settings.onClipboard = () => clipboardSettings.open();
-document.querySelector("#clipboard-keys")!.textContent =
-  `${IS_MAC ? "Control-Command-V" : "Ctrl+Alt+V"} shows what you copied`;
-const toClipboard = document.querySelectorAll<HTMLElement>(".to-clipboard, #to-clipboard");
-for (const button of document.querySelectorAll(".to-clipboard")) {
+const toClipboard = document.querySelectorAll<HTMLElement>(".to-clipboard");
+for (const button of toClipboard) {
   button.addEventListener("click", openStrip);
 }
 
@@ -1020,9 +1016,7 @@ function showCover(): void {
   held.clear();
   settings.close();
   strip.close();
-  clipboardSettings.close();
   desk.startOver();
-  anotherDevice.close();
   devices.forEach((device) => (device.app = ""));
   chat.clear();
   files.clear();
@@ -1603,8 +1597,8 @@ addEventListener(
     // All browsers have these, although no standard does. They count like the protocol, with
     // 120 for a step of the wheel, but the other way around.
     const { wheelDeltaX, wheelDeltaY } = event as unknown as Record<string, number>;
-    scrolled.x -= wheelDeltaX ?? 0;
-    scrolled.y -= wheelDeltaY ?? 0;
+    scrolled.x -= (wheelDeltaX ?? 0) * settings.scrollSpeed;
+    scrolled.y -= (wheelDeltaY ?? 0) * settings.scrollSpeed;
     const [x, y] = [Math.trunc(scrolled.x), Math.trunc(scrolled.y)];
     if (x !== 0 || y !== 0) {
       scrolled.x -= x;

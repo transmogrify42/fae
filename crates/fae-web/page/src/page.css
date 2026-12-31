@@ -1056,11 +1056,6 @@ button.device.recorded {
   color: var(--dim);
 }
 
-#settings button {
-  flex: none;
-  white-space: nowrap;
-}
-
 /* Phones have no such keys. */
 @media (pointer: coarse) {
   #full-keys {
@@ -1919,7 +1914,11 @@ dialog {
     width: auto;
   }
 
-  section > :is(label, #to-clipboard, #other-devices, .to-recordings):not([hidden]) {
+  section > * {
+    max-width: none;
+  }
+
+  section > :is(label, .row):not([hidden]) {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -1940,7 +1939,7 @@ dialog {
     display: none;
   }
 
-  [name="days"] {
+  input[name="days"] {
     box-sizing: border-box;
     width: 6rem;
     height: 2.25rem;
@@ -1977,11 +1976,9 @@ dialog {
   }
 }
 
-#to-clipboard button,
-#other-devices button,
-.to-recordings button,
-#recordings :is(.delete, .askers button, .all),
-#another-device .copy {
+#settings .row > button,
+#settings .copy,
+#recordings :is(.delete, .askers button, .all) {
   height: 2.25rem;
   padding: 0 1rem;
   font: inherit;
@@ -1997,57 +1994,441 @@ dialog {
   }
 }
 
-/* A code to scan, and what it is for beside it. */
-#another-device {
+/* The names of its pages are on the left, or above them in narrow windows. */
+#settings {
+  width: 48rem;
+  height: 35rem;
+  padding: 0;
+  overflow: hidden;
+
   &[open] {
-    grid-template-columns: 13rem minmax(0, 1fr);
-    gap: 1.25rem;
+    grid-template: auto minmax(0, 1fr) / 15rem minmax(0, 1fr);
+    gap: 0;
   }
 
-  > :is(header, .unreachable) {
-    grid-column: 1 / -1;
+  [hidden] {
+    display: none !important;
   }
 
-  /* Cameras want dark on light. */
-  img {
-    width: 100%;
-    aspect-ratio: 1;
-    background: #fff;
-    border-radius: 0.75rem;
-    image-rendering: pixelated;
+  > nav {
+    grid-row: 1 / -1;
+    display: flex;
+    flex-direction: column;
+    gap: 0.125rem;
+    padding: 1.5rem 0.75rem 0.75rem;
+    background: light-dark(#ececee, #29292d);
+
+    h2 {
+      padding: 0 0.75rem 0.875rem;
+    }
+
+    button {
+      display: flex;
+      flex: none;
+      align-items: center;
+      gap: 0.625rem;
+      min-height: 2.5rem;
+      padding: 0 0.75rem;
+      font: inherit;
+      color: inherit;
+      white-space: nowrap;
+      background: none;
+      border: 0;
+      border-radius: 0.75rem;
+      cursor: pointer;
+
+      &:hover {
+        background: var(--fill);
+      }
+
+      &[aria-selected="true"] {
+        font-weight: 700;
+        background: var(--panel);
+      }
+
+      /* It does something instead of keeping a choice. */
+      &[value="another"] {
+        margin-top: auto;
+      }
+
+      /* While the desktop is recorded. */
+      &.on::after {
+        content: "";
+        width: 0.5rem;
+        height: 0.5rem;
+        margin-left: auto;
+        background: light-dark(#b42318, #ff9a8f);
+        border-radius: 50%;
+      }
+    }
+
+    svg {
+      flex: none;
+      width: 1.25rem;
+      height: 1.25rem;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.5;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .middle {
+      fill: currentColor;
+    }
+  }
+
+  > header {
+    padding: 1.5rem 1.75rem 0.75rem;
   }
 
   > div {
-    display: grid;
-    gap: 0.625rem;
-    align-content: start;
-    justify-items: start;
+    padding: 0 1.75rem 1.5rem;
+    overflow-y: auto;
+  }
+
+  h3 {
+    margin: 1rem 0 0;
+    font-size: 1.0625rem;
+    font-weight: 700;
+
+    &:first-child {
+      margin-top: 0;
+    }
   }
 
   p {
     margin: 0;
   }
 
-  /* Nothing moves when the code comes. */
-  &[data-state="waiting"] :is(img, div) {
-    visibility: hidden;
-  }
+  /* What someone chooses by its picture. */
+  fieldset {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: 0.75rem;
+    margin: 0 0 0.5rem;
+    padding: 0;
+    border: 0;
 
-  &[data-state="unreachable"] :is(img, div),
-  &:not([data-state="unreachable"]) .unreachable,
-  &:not([data-state="secret"]) .secret,
-  &:not([data-state="open"]) .open {
-    display: none;
-  }
-
-  @media (width < 28rem) {
-    &[open] {
-      grid-template-columns: 1fr;
+    input {
+      position: absolute;
+      opacity: 0;
     }
 
+    label {
+      cursor: pointer;
+    }
+  }
+
+  .ways label {
+    text-align: center;
+
+    svg {
+      box-sizing: border-box;
+      display: block;
+      width: 100%;
+      height: 5.25rem;
+      padding: 0.875rem 0.5rem;
+      margin-bottom: 0.375rem;
+      fill: none;
+      stroke: var(--edge);
+      stroke-width: 1.5;
+      background: var(--fill);
+      border-radius: 0.875rem;
+    }
+
+    .desktop {
+      fill: var(--edge);
+      stroke: none;
+    }
+
+    :checked ~ span {
+      font-weight: 700;
+    }
+
+    :checked + svg {
+      box-shadow: inset 0 0 0 2px light-dark(#1f8f4e, #35b86a);
+
+      .desktop {
+        fill: light-dark(#1f8f4e, #35b86a);
+      }
+    }
+
+    :focus-visible + svg {
+      outline: 2px solid var(--focus);
+      outline-offset: 2px;
+    }
+  }
+
+  [aria-label="Where to keep it"] label {
+    padding: 0.875rem 1rem;
+    box-shadow: inset 0 0 0 1px var(--fill-more);
+    border-radius: 0.875rem;
+
+    &:has(:checked) {
+      box-shadow: inset 0 0 0 2px light-dark(#1f8f4e, #35b86a);
+    }
+
+    &:has(:focus-visible) {
+      outline: 2px solid var(--focus);
+      outline-offset: 2px;
+    }
+
+    svg {
+      display: block;
+      width: 1.75rem;
+      height: 1.75rem;
+      margin-bottom: 0.375rem;
+      fill: none;
+      stroke: var(--dim);
+      stroke-width: 1.6;
+      stroke-linecap: round;
+    }
+
+    strong {
+      font-weight: 600;
+    }
+  }
+
+  .speed {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 0 0.75rem;
+    align-items: center;
+    margin-bottom: 1rem;
+
+    input {
+      height: 2rem;
+      margin: 0;
+      accent-color: light-dark(#1f8f4e, #35b86a);
+      cursor: pointer;
+    }
+
+    output {
+      grid-column: 2;
+      font-size: 0.8125rem;
+      color: var(--dim);
+      text-align: center;
+    }
+  }
+
+  .try {
+    height: 11.25rem;
+    padding: 0 1rem;
+    overflow: hidden;
+    background: var(--fill);
+    border-radius: 0.875rem;
+
+    div {
+      line-height: 2.25rem;
+    }
+  }
+
+  #quality {
+    p {
+      display: flex;
+      justify-content: space-between;
+      padding: 0.25rem 0 0.5rem;
+      color: var(--dim);
+    }
+
+    strong {
+      color: var(--text);
+    }
+
+    svg {
+      box-sizing: border-box;
+      display: block;
+      width: 100%;
+      height: 4.75rem;
+      padding: 0.625rem 0.75rem;
+      background: var(--fill);
+      border-radius: 0.875rem;
+    }
+
+    polyline {
+      fill: none;
+      stroke: light-dark(#1f8f4e, #35b86a);
+      stroke-width: 1.5;
+      stroke-linejoin: round;
+      vector-effect: non-scaling-stroke;
+    }
+
+    dl {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 0.5rem;
+      margin: 0.75rem 0 0;
+      font-size: 0.8125rem;
+      line-height: 1.125rem;
+    }
+
+    dt {
+      color: var(--dim);
+    }
+
+    /* The numbers change without moving anything. */
+    dd {
+      min-height: 1.125rem;
+      margin: 0;
+      font-variant-numeric: tabular-nums;
+    }
+  }
+
+  .row > span {
+    margin-right: auto;
+  }
+
+  .row > button {
+    flex: none;
+    white-space: nowrap;
+  }
+
+  /* What can't be undone. */
+  .danger {
+    margin-top: 0.75rem;
+    padding-top: 0.75rem;
+    color: light-dark(#b42318, #ff9a8f);
+    border-top: 1px solid var(--fill-more);
+
+    > button {
+      color: var(--panel);
+      background: light-dark(#b42318, #ff9a8f);
+
+      &:hover {
+        background: light-dark(#94190f, #ffb3ab);
+      }
+    }
+  }
+
+  .unlocking > button {
+    anchor-name: --unlocking;
+
+    &::after {
+      content: "";
+      display: inline-block;
+      width: 0.375rem;
+      height: 0.375rem;
+      margin: 0 0 0.1875rem 0.625rem;
+      border: solid;
+      border-width: 0 0.125rem 0.125rem 0;
+      rotate: 45deg;
+    }
+  }
+
+  #ways {
+    position-anchor: --unlocking;
+    position-area: bottom span-left;
+    position-try-fallbacks: flip-block;
+    width: 22rem;
+    margin: 0.375rem 0;
+    padding: 0.375rem;
+    color: inherit;
+    background: var(--panel);
+    border: 0;
+    border-radius: 0.875rem;
+    box-shadow:
+      0 0 0 1px var(--fill-more),
+      0 0.5rem 2rem rgb(0 0 0 / 0.3);
+
+    button {
+      display: block;
+      width: 100%;
+      padding: 0.625rem 0.875rem;
+      font: inherit;
+      color: inherit;
+      text-align: left;
+      background: none;
+      border: 0;
+      border-radius: 0.625rem;
+
+      &[aria-checked="true"] {
+        background: var(--fill);
+      }
+    }
+
+    p {
+      padding: 0.5rem 0.875rem;
+      font-size: 0.8125rem;
+      color: var(--dim);
+    }
+  }
+
+  /* A code to scan, and what it is for below it. */
+  #page-another {
+    justify-items: center;
+    text-align: center;
+    text-wrap: balance;
+
+    /* Cameras want dark on light. */
     img {
-      max-width: 16rem;
-      justify-self: center;
+      width: 13rem;
+      aspect-ratio: 1;
+      background: #fff;
+      border-radius: 0.75rem;
+      image-rendering: pixelated;
+    }
+
+    > div {
+      display: grid;
+      gap: 0.625rem;
+      justify-items: center;
+      max-width: 25rem;
+      margin-top: 0.625rem;
+    }
+
+    /* Nothing moves when the code comes. */
+    &[data-state="waiting"] :is(img, div) {
+      visibility: hidden;
+    }
+
+    &[data-state="unreachable"] :is(img, div),
+    &:not([data-state="unreachable"]) .unreachable,
+    &:not([data-state="secret"]) .secret,
+    &:not([data-state="open"]) .open {
+      display: none;
+    }
+  }
+
+  @media (width < 44rem) {
+    width: 30rem;
+
+    &[open] {
+      grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr);
+    }
+
+    > nav {
+      grid-row: 1;
+      flex-direction: row;
+      gap: 0.25rem;
+      padding: 0.625rem;
+      overflow-x: auto;
+      scrollbar-width: none;
+
+      h2 {
+        display: none;
+      }
+
+      button[value="another"] {
+        margin: 0;
+      }
+
+      button.on::after {
+        margin-left: 0;
+      }
+    }
+
+    > header {
+      padding: 1rem 1.25rem 0.5rem;
+    }
+
+    > div {
+      padding: 0 1.25rem 1.25rem;
+    }
+
+    #quality dl {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
 }
@@ -3294,40 +3675,6 @@ dialog {
 
   dialog & {
     position: absolute;
-  }
-}
-
-/* How the picture is now. Its numbers change without moving anything. */
-#quality {
-  display: grid;
-  gap: 0.625rem;
-  margin-top: 0.5rem;
-  padding: 0.875rem 1rem;
-  background: var(--fill);
-  border-radius: 0.875rem;
-
-  strong {
-    min-height: 1.25rem;
-    font-weight: 600;
-  }
-
-  dl {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 0.5rem;
-    margin: 0;
-    font-size: 0.8125rem;
-    line-height: 1.125rem;
-  }
-
-  dt {
-    color: var(--dim);
-  }
-
-  dd {
-    min-height: 1.125rem;
-    margin: 0;
-    font-variant-numeric: tabular-nums;
   }
 }
 
@@ -4799,224 +5146,5 @@ main fieldset {
 @supports not (backdrop-filter: blur(1px)) {
   #strip {
     --glass: light-dark(#f3eff5f5, #221d2bf5);
-  }
-}
-
-#clipboard-settings {
-  width: 40rem;
-  padding: 2rem;
-  background: light-dark(rgb(250 246 252 / 0.84), rgb(28 22 38 / 0.8));
-  backdrop-filter: blur(1.75rem) saturate(1.7);
-  border-radius: 2.25rem;
-
-  &[open] {
-    gap: 0;
-  }
-
-  header {
-    margin-bottom: 0.75rem;
-  }
-
-  h2 {
-    font-size: 2.125rem;
-    line-height: 1.3;
-  }
-
-  > :is(label, div),
-  .devices > div {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 1.25rem;
-    padding: 0.875rem 0;
-  }
-
-  strong {
-    display: block;
-    font-size: 1.1875rem;
-    font-weight: 700;
-    line-height: 1.4;
-  }
-
-  small {
-    font-size: 1rem;
-    line-height: 1.4;
-    color: light-dark(#4b4453, #cfc8d8);
-  }
-
-  [hidden] {
-    display: none !important;
-  }
-
-  .devices {
-    display: block;
-    padding: 0;
-
-    span {
-      margin-right: auto;
-    }
-
-    button {
-      margin-left: -0.75rem;
-    }
-  }
-
-  fieldset {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 1rem;
-    margin: 0.5rem 0 0.75rem;
-    padding: 0;
-    border: 0;
-
-    label {
-      padding: 1.375rem;
-      background: light-dark(#fff, rgb(255 255 255 / 0.1));
-      border-radius: 1.5rem;
-      cursor: pointer;
-
-      &:has(:checked) {
-        box-shadow: 0 0 0 0.25rem light-dark(#0a6cff, #5b9dff);
-      }
-
-      &:has(:focus-visible) {
-        outline: 3px solid light-dark(#0a6cff, #7fbaff);
-        outline-offset: 6px;
-      }
-    }
-
-    input {
-      position: absolute;
-      opacity: 0;
-    }
-
-    svg {
-      display: block;
-      width: 2.75rem;
-      height: 2.75rem;
-      margin-bottom: 0.75rem;
-      fill: none;
-      stroke: light-dark(#0a6cff, #7fb2ff);
-      stroke-width: 1.6;
-      stroke-linecap: round;
-    }
-  }
-
-  .unlocking > button {
-    anchor-name: --unlocking;
-
-    &::after {
-      content: "";
-      display: inline-block;
-      width: 0.4375rem;
-      height: 0.4375rem;
-      margin: 0 0.125rem 0.1875rem 0.75rem;
-      border: solid;
-      border-width: 0 0.125rem 0.125rem 0;
-      rotate: 45deg;
-    }
-  }
-
-  #ways {
-    position-anchor: --unlocking;
-    position-area: bottom span-left;
-    position-try-fallbacks: flip-block;
-    width: 25rem;
-    margin: 0.5rem 0;
-    padding: 0.5rem;
-    color: inherit;
-    background: light-dark(#fdfbfe, #2b2633);
-    border: 0;
-    border-radius: 1.5rem;
-    box-shadow: 0 1rem 3.5rem rgb(20 0 40 / 0.35);
-
-    button {
-      position: relative;
-      display: block;
-      width: 100%;
-      height: auto;
-      padding: 0.875rem 1.125rem 0.875rem 3.125rem;
-      text-align: left;
-      color: inherit;
-      background: none;
-      border-radius: 1.0625rem;
-      cursor: default;
-
-      &[aria-checked="true"] {
-        background: light-dark(rgb(40 10 60 / 0.07), rgb(255 255 255 / 0.1));
-
-        &::before {
-          content: "";
-          position: absolute;
-          left: 1.375rem;
-          top: 1.125rem;
-          width: 0.4375rem;
-          height: 0.8125rem;
-          border: solid light-dark(#0a6cff, #7fb2ff);
-          border-width: 0 0.1875rem 0.1875rem 0;
-          rotate: 45deg;
-        }
-      }
-    }
-
-    p {
-      margin: 0.5rem 1.125rem 0.625rem 3.125rem;
-      font-size: 1rem;
-      color: light-dark(#4b4453, #cfc8d8);
-    }
-  }
-
-  :is(select, div > button) {
-    flex: none;
-    height: 2.75rem;
-    padding: 0 1.125rem;
-    font: 600 1.0625rem / 1 atkinson, sans-serif;
-    color: inherit;
-    background: light-dark(rgb(40 10 60 / 0.1), rgb(255 255 255 / 0.16));
-    border: 0 solid transparent;
-    border-radius: 1.375rem;
-    cursor: pointer;
-  }
-
-  /* Otherwise its arrow is right at the edge. */
-  label > select {
-    border-right: 0.75rem solid transparent;
-  }
-
-  [role="switch"] {
-    position: relative;
-    flex: none;
-    width: 3.625rem;
-    height: 2.125rem;
-    margin: 0;
-    appearance: none;
-    background: light-dark(rgb(40 10 60 / 0.3), rgb(255 255 255 / 0.3));
-    border-radius: 1.0625rem;
-    cursor: pointer;
-
-    &::after {
-      content: "";
-      position: absolute;
-      inset: 0.1875rem auto auto 0.1875rem;
-      width: 1.75rem;
-      height: 1.75rem;
-      background: #fff;
-      border-radius: 50%;
-      box-shadow: 0 0.0625rem 0.25rem rgb(0 0 0 / 0.25);
-      transition: left 150ms;
-    }
-
-    &:checked {
-      background: #1f8f4e;
-    }
-
-    &:checked::after {
-      left: 1.6875rem;
-    }
-  }
-
-  :focus-visible {
-    outline: 3px solid light-dark(#0a6cff, #7fbaff);
-    outline-offset: 2px;
   }
 }

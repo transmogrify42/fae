@@ -18,7 +18,7 @@ Which ones work depends on whether you use the Fae app or a browser:
 
 ## Sound
 
-You hear the virtual desktop through your own speakers or headphones. In a browser, click into the virtual desktop once to start the sound. To turn it off, use **Sound** in the settings.
+You hear the virtual desktop through your own speakers or headphones. In a browser, click into the virtual desktop once to start the sound. To turn it off, use **Forward remote desktops sound** in the settings, under **Sound and devices**. In a browser, it is under **Sound**.
 
 ## Microphone and camera
 
@@ -51,7 +51,7 @@ Security keys work for passkeys, second factors and SSH. On Windows, you have to
 You can program a microcontroller, use a debugger or logic analyzer, or reach an Android phone with `adb`, while the device is plugged into your own computer:
 
 1. Plug in the device.
-2. In the Fae app, move the pointer to the top edge of the window, choose **Settings** in the toolbar, and turn the device on under **Devices**.
+2. In the Fae app, move the pointer to the top edge of the window, choose **Settings** in the toolbar, then **Sound and devices**, and turn the device on.
 
 Serial devices are at `/dev/ttyUSB500` and up in the virtual desktop. While a device is turned on, other programs on your own computer can't use it.
 

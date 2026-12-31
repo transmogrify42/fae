@@ -117,11 +117,6 @@ impl Recordings {
         }
     }
 
-    /// Whether there are some to show in a list.
-    pub fn has_some(&self) -> bool {
-        self.all.as_ref().is_some_and(|all| !all.is_empty())
-    }
-
     #[cfg(target_os = "macos")]
     pub fn may_record(&self) -> bool {
         self.now.may_record
@@ -328,7 +323,7 @@ impl Recordings {
     pub fn page(&mut self, ui: &mut Ui) -> bool {
         if self.now.may_record {
             let mut is_on = !self.now.by.is_empty();
-            let about = "Records the screen and voices. Everyone here sees that it’s on";
+            let about = "Records the screen and sound of the remote desktop";
             switch(ui, "Record this desktop", about, &mut is_on);
             if is_on == self.now.by.is_empty() {
                 self.remote.send(ToServer::Record(is_on));
@@ -346,7 +341,7 @@ impl Recordings {
                 OTHER => "Other".to_owned(),
                 minutes => capital(&hours(minutes)),
             };
-            let about = "Lets you go back to what was on the screen";
+            let about = "Go back to any moment and find anything that was on your screen";
             choice(ui, "Time travel", about, &mut minutes, all, name);
             if minutes != before {
                 self.days = (minutes == OTHER).then(String::new);
@@ -379,7 +374,7 @@ impl Recordings {
             self.ask_for_list();
             return false;
         };
-        ui.label(RichText::new("Recordings").font(bold(15.0)));
+        ui.label(RichText::new("Saved recordings").font(bold(17.0)));
         let about = if !self.problem.is_empty() {
             &self.problem
         } else if all.is_empty() {

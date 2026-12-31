@@ -24,6 +24,12 @@ const SIZES = [
 /** How often to look how the picture arrives, while someone sees it. */
 const LOOK = 1000;
 
+/** How many answers the graph shows. */
+const MINUTE = 60;
+
+/** How many lines there are to try the scroll speed. */
+const LINES = 60;
+
 /** In minutes. */
 const DAY = 1440;
 
@@ -34,6 +40,7 @@ const KEPT = {
   limit: "limit",
   less: "less data",
   muted: "muted",
+  scrolling: "scroll speed",
 };
 
 function keep(name: string, isTrue: boolean): void {
@@ -46,14 +53,18 @@ function keep(name: string, isTrue: boolean): void {
 
 export class Settings {
   #window = document.querySelector<HTMLDialogElement>("#settings")!;
+  #tabs = [...this.#window.querySelectorAll<HTMLButtonElement>("[role=tab]")];
   /** In the order of `describe`. */
-  #quality = [...this.#window.querySelectorAll("#quality strong, #quality dd")];
+  #quality = [...this.#window.querySelectorAll("#quality dd")];
+  /** In milliseconds, the oldest first. */
+  #delays: number[] = [];
+  #scrolling = this.#find<HTMLInputElement>("scrolling");
   #resolution = this.#find<HTMLSelectElement>("resolution");
   #sharp = this.#find<HTMLInputElement>("sharp");
   #limit = this.#find<HTMLSelectElement>("limit");
   #less = this.#find<HTMLInputElement>("less");
   #sound = this.#find<HTMLInputElement>("sound");
-  #full = this.#find<HTMLInputElement>("full");
+  #ways = [...this.#window.querySelectorAll<HTMLInputElement>("[name=way]")];
   #record = this.#find<HTMLInputElement>("record");
   #remember = this.#find<HTMLSelectElement>("remember");
   /** For another time than those in the list. */
@@ -72,8 +83,6 @@ export class Settings {
   onSound = (_isWanted: boolean): void => {};
   /** The person wants to see the recordings. */
   onRecordings = (): void => {};
-  /** The person wants to change what happens with what they copy. */
-  onClipboard = (): void => {};
   onClose = (): void => {};
 
   constructor(fullScreenKeys: string, tell: (input: Input) => void) {
@@ -83,7 +92,9 @@ export class Settings {
     );
     this.#window.querySelector("#full-keys")!.textContent = fullScreenKeys;
     // Not in Safari on an iPhone.
-    this.#full.closest("label")!.hidden = !document.fullscreenEnabled;
+    this.#window.querySelector<HTMLElement>(".ways")!.hidden = !document.fullscreenEnabled;
+    this.#setUpPages();
+    this.#setUpScrolling();
     this.#resolution.value = localStorage.getItem(KEPT.resolution) ?? "";
     this.#limit.value = localStorage.getItem(KEPT.limit) ?? "0";
     // An older page can have kept something that isn't there anymore.
@@ -116,10 +127,6 @@ export class Settings {
       keep(KEPT.muted, !this.#sound.checked);
       this.onSound(this.#sound.checked);
     });
-    this.#window.querySelector("#other-devices button")!.addEventListener("click", () => {
-      this.close();
-      this.onCode();
-    });
     this.#record.addEventListener("change", () => {
       this.#tell({ does: "record", isOn: this.#record.checked });
     });
@@ -146,15 +153,13 @@ export class Settings {
         this.#remember.value = String(this.#remembers);
       }
     });
-    this.#window.querySelector("#to-clipboard button")!.addEventListener("click", () => {
-      this.close();
-      this.onClipboard();
-    });
     this.#window.querySelector(".to-recordings button")!.addEventListener("click", () => {
       this.close();
       this.onRecordings();
     });
-    this.#full.addEventListener("change", () => this.onFullScreen());
+    for (const way of this.#ways) {
+      way.addEventListener("change", () => this.onFullScreen());
+    }
     document.addEventListener("fullscreenchange", () => this.#showFullScreen());
     dialog.setUp(this.#window, () => {
       clearInterval(this.#looking);
@@ -164,6 +169,79 @@ export class Settings {
 
   #find<Kind extends HTMLElement>(name: string): Kind {
     return this.#window.querySelector<Kind>(`[name="${name}"]`)!;
+  }
+
+  #setUpPages(): void {
+    for (const tab of this.#tabs) {
+      tab.addEventListener("click", () => this.#turnTo(tab));
+      tab.addEventListener("keydown", ({ key }) => {
+        const by = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[key];
+        if (by !== undefined) {
+          const there = this.#tabs.filter(({ hidden }) => !hidden);
+          const next = there.at((there.indexOf(tab) + by) % there.length)!;
+          this.#turnTo(next);
+          next.focus();
+        }
+      });
+    }
+  }
+
+  #turnTo(chosen: HTMLButtonElement): void {
+    for (const tab of this.#tabs) {
+      const isChosen = tab === chosen;
+      tab.ariaSelected = String(isChosen);
+      tab.tabIndex = isChosen ? 0 : -1;
+      this.#window.querySelector<HTMLElement>(`#page-${tab.value}`)!.hidden = !isChosen;
+    }
+    this.#window.querySelector("#settings-title")!.textContent = chosen.textContent;
+    chosen.scrollIntoView({ block: "nearest", inline: "center" });
+    if (chosen.value === "another") {
+      this.onCode();
+    }
+  }
+
+  /** Not every page is of use in every desktop. */
+  #has(page: string, isThere: boolean): void {
+    const tab = this.#tabs.find(({ value }) => value === page)!;
+    tab.hidden = !isThere;
+    if (!isThere && tab.ariaSelected === "true") {
+      this.#turnTo(this.#tabs.find(({ hidden }) => !hidden)!);
+    }
+  }
+
+  #setUpScrolling(): void {
+    this.#scrolling.value = localStorage.getItem(KEPT.scrolling) ?? "0";
+    const says = this.#window.querySelector("output")!;
+    const say = (): void => {
+      const speed = this.scrollSpeed;
+      says.textContent = speed === 1 ? "Normal" : `${speed.toFixed(speed < 1 ? 2 : 1)} times normal`;
+    };
+    say();
+    this.#scrolling.addEventListener("input", () => {
+      localStorage.setItem(KEPT.scrolling, this.#scrolling.value);
+      say();
+    });
+    const list = this.#window.querySelector<HTMLElement>(".try")!;
+    for (let line = 1; line <= LINES; line++) {
+      const row = document.createElement("div");
+      row.textContent = `Line ${line}`;
+      list.append(row);
+    }
+    // As fast as the desktop would.
+    list.addEventListener(
+      "wheel",
+      (event) => {
+        event.preventDefault();
+        const { wheelDeltaY } = event as unknown as Record<string, number>;
+        list.scrollTop -= ((wheelDeltaY ?? 0) / 3) * this.scrollSpeed;
+      },
+      { passive: false },
+    );
+  }
+
+  /** From a quarter to four times as fast as this computer scrolls. */
+  get scrollSpeed(): number {
+    return 2 ** (Number(this.#scrolling.value) / 50);
   }
 
   get isOpen(): boolean {
@@ -186,25 +264,23 @@ export class Settings {
   set canResize(can: boolean) {
     this.#canResize = can;
     this.#window.querySelector<HTMLElement>("#resolutions")!.hidden = !can;
+    this.#has("display", can || document.fullscreenEnabled);
     this.#showSharp();
   }
 
   #showSharp(): void {
     const row = this.#window.querySelector<HTMLElement>("#sharp")!;
     row.hidden = !this.#canResize || this.size !== undefined || devicePixelRatio <= 1;
-    const percent = Math.round(devicePixelRatio * 100);
-    row.querySelector("small")!.textContent =
-      `Uses every pixel of your screen. Some desktops then need ${percent}% scaling`;
   }
 
   /** Whether the desktop is recorded now, and who may change that. */
   set recording({ by, remembers, mayRecord, mayWatch, mostRemembered }: Recording) {
-    const section = this.#window.querySelector<HTMLElement>("#recording")!;
-    section.hidden = !mayRecord && !mayWatch;
+    this.#has("recording", mayRecord || mayWatch);
+    this.#window.querySelector("#tab-recording")!.classList.toggle("on", by !== "");
     for (const input of [this.#record, this.#remember]) {
       input.closest("label")!.hidden = !mayRecord;
     }
-    section.querySelector<HTMLElement>(".to-recordings")!.hidden = !mayWatch;
+    this.#window.querySelector<HTMLElement>(".to-recordings")!.hidden = !mayWatch;
     this.#record.checked = by !== "";
     this.#remembers = remembers;
     this.#remember.querySelector(".own")?.remove();
@@ -225,12 +301,17 @@ export class Settings {
 
   /** Only the owner can go on with another device. */
   set isOwner(isOwner: boolean) {
-    this.#window.querySelector<HTMLElement>("#other-devices")!.hidden = !isOwner;
+    this.#has("another", isOwner);
+  }
+
+  /** Whether there is a history of what this person copies. */
+  set hasClipboard(has: boolean) {
+    this.#has("clipboard", has);
   }
 
   /** Policies can say no, and old browsers can't do it. */
   set mayListen(may: boolean) {
-    this.#window.querySelector<HTMLElement>("#sound")!.hidden = !(may && CAN_PLAY);
+    this.#has("sound", may && CAN_PLAY);
     this.onSound(may && CAN_PLAY && this.#sound.checked);
   }
 
@@ -240,7 +321,14 @@ export class Settings {
     this.#showSharp();
     this.#tell({ does: "ask for quality" });
     this.#looking = setInterval(() => this.#tell({ does: "ask for quality" }), LOOK);
+    this.#delays = [];
+    // Phones have none, but someone can connect one.
+    const isTouched = matchMedia("(any-pointer: coarse)").matches;
+    this.#has("mouse", !isTouched || matchMedia("(any-pointer: fine)").matches);
     this.#window.showModal();
+    const there = this.#tabs.filter(({ hidden }) => !hidden);
+    const last = there.find(({ ariaSelected, value }) => ariaSelected === "true" && value !== "another");
+    this.#turnTo(last ?? there[0]!);
   }
 
   close(): void {
@@ -260,11 +348,21 @@ export class Settings {
   }
 
   #showFullScreen(): void {
-    this.#full.checked = document.fullscreenElement !== null;
+    const now = document.fullscreenElement === null ? "window" : "full";
+    for (const way of this.#ways) {
+      way.checked = way.value === now;
+    }
   }
 
   show(quality: Quality): void {
     const parts = describe(quality, this.#less.checked, this.isFullColor);
     this.#quality.forEach((part, index) => (part.textContent = parts[index]!));
+    this.#delays = [...this.#delays, quality.delay].slice(-MINUTE);
+    this.#window.querySelector("#quality strong")!.textContent = `${Math.round(quality.delay)} ms`;
+    // The newest is on the right.
+    const top = Math.max(50, ...this.#delays) * 1.08;
+    const start = MINUTE - this.#delays.length;
+    const points = this.#delays.map((delay, index) => `${start + index},${100 - (delay / top) * 100}`);
+    this.#window.querySelector("polyline")!.setAttribute("points", points.join(" "));
   }
 }

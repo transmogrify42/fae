@@ -19,8 +19,6 @@ use crate::player;
 use crate::recordings::Recordings;
 use crate::security_keys::SecurityKeys;
 use crate::session::{Frame as Picture, Remote, ServerProblem};
-#[cfg(target_os = "macos")]
-use crate::settings;
 use crate::settings::{ChatPlace, Choices, Page, Parts, Place, Settings};
 use crate::sound::{self, For};
 use crate::start::Helpers;
@@ -720,7 +718,8 @@ impl Panel {
                 .filter(|(is_there, _)| *is_there)
                 .map(|(_, choice)| choice),
         );
-        let pages = settings::pages(&self.connecting, &self.strip, recordings);
+        let is_owner = self.people.is_owner();
+        let pages = (self.settings).pages(&self.connecting, &self.strip, recordings, is_owner);
         can.extend(pages.into_iter().map(|page| Choice::Settings(Some(page))));
 
         let mut on = vec![Choice::Panel(self.choices.place)];
