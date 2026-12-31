@@ -223,6 +223,24 @@ test("a download goes on with what is here", async () => {
   assert.equal(await desktop.files[1]!.text(), "new");
 });
 
+test("the desktop makes a video before it sends it", async () => {
+  const desktop = new Desktop(true, true);
+  desktop.courier.wish({ does: "save video", recording: "7", name: "a.mp4", since: 1000, until: 2500 });
+  const { file, since, until } = (await next(desktop))[0]!.getVideo;
+  assert.deepEqual([file.path, file.name, since, until], ["7", "a.mp4", 1000, 2500]);
+  desktop.say((told) => Object.assign(told._initMaking(), { number: 1n, percent: 40 }));
+  assert.equal(desktop.news.at(-1)!.percent, 40);
+  desktop.say((told) => Object.assign(told._initOpened(), { number: 1n, name: "a.mp4", size: 3n }));
+  desktop.say((told) => {
+    const part = told._initPart();
+    part.number = 1n;
+    part._initData(3).copyBuffer(new TextEncoder().encode("123"));
+  });
+  const { percent, state } = desktop.news.at(-1)!;
+  assert.deepEqual([percent, state], [undefined, "done"]);
+  assert.equal(await desktop.files[0]!.text(), "123");
+});
+
 test("older desktops only take files", () => {
   const desktop = new Desktop(false);
   desktop.upload("data", [file("a")]);

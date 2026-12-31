@@ -6,7 +6,7 @@ use crate::capture;
 use crate::channels::ForChannel;
 use crate::chat_window::ChatWindow;
 use crate::clipboard::{self, Change};
-use crate::courier::{News, Wish as FilesWish, safe_name};
+use crate::courier::{Film, News, Wish as FilesWish, safe_name};
 use crate::device;
 use crate::drops::Drops;
 use crate::files::Choice;
@@ -262,7 +262,11 @@ impl Loader {
 
     /// Lets the person choose where to put a file from the desktop.
     pub fn pick_place(&self, path: String, size: u64) {
-        let name = path.rsplit('/').next().unwrap_or_default();
+        let name = path.rsplit('/').next().unwrap_or_default().to_owned();
+        self.pick_target(&name, move |to| FilesWish::Download { path, size, to });
+    }
+
+    fn pick_target(&self, name: &str, wish: impl FnOnce(PathBuf) -> FilesWish + Send + 'static) {
         let mut dialog = dialog(&self.window).set_file_name(safe_name(name, cfg!(windows)));
         if let Some(folder) = downloads().filter(|folder| folder.is_dir()) {
             dialog = dialog.set_directory(folder);
@@ -272,11 +276,15 @@ impl Loader {
         let proxy = self.proxy.clone();
         std::thread::spawn(move || {
             if let Some(place) = pollster::block_on(choice) {
-                let to = place.path().to_owned();
-                let wish = FilesWish::Download { path, size, to };
+                let wish = wish(place.path().to_owned());
                 let _ = proxy.send_event(Happened::Download(wish));
             }
         });
+    }
+
+    /// Lets the person choose where to put a video.
+    pub fn pick_video(&self, film: Film, name: &str) {
+        self.pick_target(name, move |to| FilesWish::SaveVideo { film, to });
     }
 
     /// Lets the person choose an image.

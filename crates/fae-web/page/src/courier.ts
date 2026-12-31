@@ -1,6 +1,6 @@
 // Brings files to the desktop and back, a few at once, without filling the connection.
 
-import type { Input, Item, ToPage, Transfer } from "./between.ts";
+import type { Film, Input, Item, ToPage, Transfer } from "./between.ts";
 import { type FilePart, FilesTold, type FilesWanted } from "./messages.ts";
 import { UNREADABLE } from "./tree.ts";
 
@@ -82,6 +82,8 @@ type Job = {
   changed: bigint;
   /** What goes to the desktop. */
   file: File | undefined;
+  /** Which part of a recording it is. */
+  film: Film | undefined;
   /** Where it is there, or the folder that it goes to. */
   path: string;
   /** What to upload into it once the desktop has made it. Only folders have this. */
@@ -138,6 +140,7 @@ const WISHES = [
   "upload folder",
   "fill folder",
   "download",
+  "save video",
   "stop copying",
   "pause copying",
   "resume copying",
@@ -189,6 +192,9 @@ export class Courier {
         break;
       case "download":
         this.#add(wish.path.slice(wish.path.lastIndexOf("/") + 1), wish.size, wish.path);
+        break;
+      case "save video":
+        this.#addVideo(wish);
         break;
       case "upload folder":
         this.#addFolder(wish);
@@ -277,6 +283,13 @@ export class Courier {
     this.#say(this.#start(about, path, file));
   }
 
+  #addVideo(film: Film): void {
+    const about = describe(++this.#keys, film.name, 0, false);
+    const job = this.#start(about, film.recording);
+    job.film = film;
+    this.#say(job);
+  }
+
   #start(about: Transfer, path: string, file?: File, inside?: Item[]): Job {
     const job: Job = {
       about,
@@ -286,6 +299,7 @@ export class Courier {
       key: new Uint8Array(),
       changed: BigInt(Math.max(0, file?.lastModified ?? 0)),
       file,
+      film: undefined,
       path,
       inside,
       pace: new Pace(),
@@ -370,7 +384,7 @@ export class Courier {
       }
       // The desktop says first how much of it is there.
       const asks = job.isAgain && job.key.length > 0;
-      const { about, changed, key } = job;
+      const { about, changed, key, film } = job;
       const has = job.file ? 0 : about.bytes;
       if (job.file && !asks) {
         about.bytes = 0;
@@ -380,13 +394,20 @@ export class Courier {
       startAt(job, asks ? undefined : 0);
       this.#say(job);
       this.#send((message) => {
-        const file = job.inside
-          ? message._initMakeFolder()
-          : job.file
-            ? message._initSend()
-            : job.about.isPrint
-              ? message._initGetPrinted()
-              : message._initGet();
+        const video = film && message._initGetVideo();
+        if (video) {
+          video.since = film.since;
+          video.until = film.until;
+        }
+        const file = video
+          ? video._initFile()
+          : job.inside
+            ? message._initMakeFolder()
+            : job.file
+              ? message._initSend()
+              : job.about.isPrint
+                ? message._initGetPrinted()
+                : message._initGet();
         file.number = number;
         file.path = job.path;
         file.name = about.name;
@@ -408,6 +429,15 @@ export class Courier {
         const job = this.#find(number);
         if (job?.isGoing) {
           this.#open(job, { size: Number(size), name, changed, from: Number(from) });
+        }
+        return true;
+      }
+      case FilesTold.MAKING: {
+        const { number, percent } = told.making;
+        const job = this.#find(number);
+        if (job) {
+          job.about.percent = percent;
+          this.#say(job);
         }
         return true;
       }
@@ -598,7 +628,7 @@ export class Courier {
       void this.#push(job);
       return;
     }
-    Object.assign(about, { size, name });
+    Object.assign(about, { size, name, percent: undefined });
     job.changed = changed;
     if (from === 0) {
       Object.assign(job, { blobs: [], parts: [], kept: 0 });
@@ -636,7 +666,11 @@ export class Courier {
     const { about, blobs, parts } = job;
     if (about.bytes === about.size) {
       // Browsers add an ending to the name if they don't know what it is.
-      const type = about.isPrint ? "application/pdf" : "application/octet-stream";
+      const type = about.isPrint
+        ? "application/pdf"
+        : job.film
+          ? "video/mp4"
+          : "application/octet-stream";
       const file = new Blob([...blobs, ...parts], { type });
       this.#tell({ tells: about.isPrint ? "printed" : "downloaded", name: about.name, file });
       this.#finish(job, "done", "");

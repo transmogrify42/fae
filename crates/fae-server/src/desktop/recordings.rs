@@ -5,6 +5,7 @@ mod sealing;
 
 use super::account::{account, own_name};
 use super::system;
+use fae_protocol::Received;
 use notes::{Busy, Note};
 pub use notes::{Front, Line, Screen, simple};
 use sealing::{Keys, MOST_PIECES, Seal};
@@ -45,6 +46,11 @@ pub(crate) struct Settings {
     remember_hours: Option<u32>,
     /// Whether to read the text on the screen, for searching. Without this, it is read.
     read_text: Option<bool>,
+}
+
+/// Whether there is enough space there for something that isn't necessary.
+pub fn has_space(folder: &Path) -> bool {
+    system::free_space(folder).is_none_or(|free| free >= SPACE)
 }
 
 /// What a recording is about.
@@ -312,7 +318,7 @@ pub struct Recording {
     /// Since it started.
     pub end: Duration,
     keys: Keys,
-    folder: PathBuf,
+    pub folder: PathBuf,
 }
 
 impl Recording {
@@ -365,6 +371,18 @@ impl Recording {
         }
         Ok(messages)
     }
+}
+
+/// What `Recording::read` returns, one after the other. Those that are damaged are left out.
+pub fn messages(mut piece: &[u8]) -> impl Iterator<Item = (u32, Received)> {
+    std::iter::from_fn(move || {
+        let (at, rest) = piece.split_first_chunk()?;
+        let (length, rest) = rest.split_first_chunk()?;
+        let (message, rest) = rest.split_at_checked(u32::from_le_bytes(*length) as usize)?;
+        piece = rest;
+        Some((u32::from_le_bytes(*at), Received::read(message)))
+    })
+    .filter_map(|(at, message)| Some((at, message?)))
 }
 
 struct Taken {
@@ -705,7 +723,7 @@ pub(super) mod tests {
         }
     }
 
-    fn about() -> About {
+    pub fn about() -> About {
         About {
             title: ":5".into(),
             owner: account().name.clone(),

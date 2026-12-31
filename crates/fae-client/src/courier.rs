@@ -43,6 +43,11 @@ pub enum Wish {
         size: u64,
         to: PathBuf,
     },
+    /// A part of a recording, to this place on this computer.
+    SaveVideo {
+        film: Film,
+        to: PathBuf,
+    },
     Stop(u64),
     Pause(u64),
     /// From where it was.
@@ -51,6 +56,15 @@ pub enum Wish {
     Connected,
     /// Something about files.
     Heard(Received),
+}
+
+/// A part of a recording that someone wants as a video.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Film {
+    pub recording: String,
+    /// Both in milliseconds since the recording started.
+    pub since: u32,
+    pub until: u32,
 }
 
 /// What the window hears.
@@ -80,6 +94,8 @@ pub struct Transfer {
 pub enum State {
     Waiting,
     Going,
+    /// The desktop makes the video first. This much is done, in percent.
+    Making(u8),
     /// Until someone resumes it.
     Paused,
     /// In this folder, here or in the desktop.
@@ -127,6 +143,8 @@ struct Job {
     path: String,
     /// What to upload into it once the desktop has made it. None for a file.
     inside: Option<Vec<Item>>,
+    /// What the desktop makes a video of.
+    film: Option<Film>,
     /// The last one that it had. If an upload is paused, the desktop may still say that it is done.
     number: u64,
     /// On this connection. Without one it waits.
@@ -188,6 +206,12 @@ impl Courier {
                 Wish::Read { key, what } => self.has_read(key, what),
                 Wish::Download { path, size, to } => {
                     self.add(false, false, size, to, path);
+                }
+                Wish::SaveVideo { film, to } => {
+                    self.add(false, false, 0, to, film.recording.clone());
+                    if let Some(job) = self.jobs.last_mut() {
+                        job.film = Some(film);
+                    }
                 }
                 Wish::Stop(key) => {
                     let is_it = |job: &mut Job| job.about.key == key;
@@ -458,6 +482,8 @@ impl Courier {
                 FilesWanted::Send(file)
             } else if job.about.is_print {
                 FilesWanted::GetPrinted(file)
+            } else if let Some(Film { since, until, .. }) = job.film {
+                FilesWanted::GetVideo { file, since, until }
             } else {
                 FilesWanted::Get(file)
             };
@@ -478,6 +504,10 @@ impl Courier {
             FilesTold::Opened(file) => {
                 self.go_on(file.number, |job, remote| job.open(&file, remote))
             }
+            FilesTold::Making { number, percent } => self.go_on(number, |job, _| {
+                job.about.state = State::Making(percent);
+                Ok(None)
+            }),
             FilesTold::Part(part) => self.go_on(part.number, |job, remote| job.keep(part, remote)),
             FilesTold::Received(progress) => self.go_on(progress.number, |job, remote| {
                 job.about.bytes = progress.bytes;
@@ -565,7 +595,7 @@ impl Courier {
                 let inside = inside.unwrap_or_default();
                 folder.lost += 1 + tree::sum(&inside).0;
             }
-            (State::Waiting | State::Going | State::Paused, _) => {}
+            (State::Waiting | State::Going | State::Making(_) | State::Paused, _) => {}
         }
         let key = job.about.key;
         let is_whole = folder.waiting.is_empty();
@@ -627,6 +657,7 @@ impl Job {
             here,
             path,
             inside,
+            film: None,
             number: 0,
             going: None,
             is_again: false,
@@ -677,6 +708,7 @@ impl Job {
             return self.push(remote);
         }
         (self.about.size, self.changed) = (file.size, file.changed);
+        self.about.state = State::Going;
         if file.from == 0 {
             let folder = self.here.parent().unwrap_or(Path::new("."));
             let problem = |reason| format!("Can't write to {}: {reason}", folder.display());
@@ -796,6 +828,7 @@ mod tests {
                 get: true,
                 make_folders,
                 pause: false,
+                videos: false,
             }));
             test
         }
@@ -1061,6 +1094,7 @@ mod tests {
                 get: true,
                 make_folders: true,
                 pause: true,
+                videos: true,
             }));
             self
         }
@@ -1193,6 +1227,41 @@ mod tests {
         test.heard(&State::Done(here.to_string_lossy().into_owned()));
         assert_eq!(fs::read(here.join("a")).unwrap(), b"new");
         assert_eq!(names(), ["a"]);
+    }
+
+    #[test]
+    fn a_video_is_made_before_it_arrives() {
+        let mut test = Test::new("video", true).can_pause();
+        let (here, to) = (test.here.clone(), test.here.join("a.mp4"));
+        let film = Film {
+            recording: "7".into(),
+            since: 1000,
+            until: 2500,
+        };
+        test.wish.send(Wish::SaveVideo { film, to }).unwrap();
+        test.wanted(|wanted| {
+            let FilesWanted::GetVideo { file, since, until } = wanted else {
+                panic!("{wanted:?}");
+            };
+            assert_eq!((&*file.path, &*file.name), ("7", "a.mp4"));
+            assert_eq!((since, until), (1000, 2500));
+        });
+        test.say(FilesTold::Making {
+            number: 1,
+            percent: 40,
+        });
+        let file = FileInfo {
+            number: 1,
+            size: 3,
+            ..FileInfo::default()
+        };
+        test.open(&file, 0);
+        test.say(FilesTold::Part(FilePart {
+            number: 1,
+            data: b"123",
+        }));
+        test.heard(&State::Done(here.to_string_lossy().into_owned()));
+        assert_eq!(fs::read(here.join("a.mp4")).unwrap(), b"123");
     }
 
     #[test]

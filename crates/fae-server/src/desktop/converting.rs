@@ -372,7 +372,7 @@ fn differ(old: &[u8], new: &[u8], line: usize, changed: &mut [bool]) -> bool {
 }
 
 /// Converts pixels to Y, U and V, with a color for each pixel or for four of them.
-fn to_yuv(pixels: &[u8], width: usize, [y, u, v]: [&mut [u8]; 3]) -> Result<(), String> {
+pub fn to_yuv(pixels: &[u8], width: usize, [y, u, v]: [&mut [u8]; 3]) -> Result<(), String> {
     let height = (y.len() / width) as u32;
     let (convert, across): (fn(_, _, _, _, _, _) -> _, _) = if u.len() < y.len() {
         (bgra_to_yuv420, width / 2)

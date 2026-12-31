@@ -949,8 +949,8 @@ function hearFiles(told: FilesTold): void {
   }
   switch (told.which()) {
     case FilesTold.MAY_USE: {
-      const { send, get, pause } = told.mayUse;
-      tell({ tells: "may copy files", canSend: send, canGet: get, canPause: pause });
+      const { send, get, pause, videos } = told.mayUse;
+      tell({ tells: "may copy files", canSend: send, canGet: get, canPause: pause, canSaveVideos: videos });
       break;
     }
     case FilesTold.FOLDER: {

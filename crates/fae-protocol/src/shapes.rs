@@ -1,6 +1,7 @@
-//! What each tool makes of the points that someone drew. The browser does the same.
+//! What each tool makes of the points that someone drew, and the color of each person. The page does
+//! the same.
 
-use fae_protocol::Tool;
+use crate::Tool;
 use std::f32::consts::{PI, TAU};
 
 /// In pixels of the desktop.
@@ -19,6 +20,15 @@ const REACH: f32 = 12.0;
 /// How many straight parts look like a curve.
 const PARTS: u8 = 4;
 const AROUND: u8 = 72;
+
+/// Everyone has one of these, by their number. The page has the same.
+pub const PEOPLE: [u32; 8] = [
+    0xc2185b, 0x1565c0, 0xb35900, 0x1b7f5c, 0x7b3fc4, 0x8a6d00, 0x007a8a, 0xc0392b,
+];
+
+pub fn color_of(person: u64) -> u32 {
+    PEOPLE[(person % PEOPLE.len() as u64) as usize]
+}
 
 /// The lines to draw, each through all its points.
 pub fn outline(tool: Tool, points: &[Place]) -> Vec<Vec<Place>> {

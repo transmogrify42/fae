@@ -30,12 +30,17 @@ qrcodegen = "1.8"
 quinn.workspace = true
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }
 rustls.workspace = true
+rusty_aac = "2.3"
+rusty_h264.workspace = true
 rustls-native-certs = "0.8"
 rustls-webpki = { version = "0.103", default-features = false, features = ["std"] }
 serde.workspace = true
 serde_json.workspace = true
 ssh-key = { version = "0.6", default-features = false, features = ["alloc", "ed25519", "p256", "p384", "p521", "rsa", "std"] }
+shiguredo_mp4 = "2026.5"
 socket2 = "0.6"
+tempfile = "3"
+tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
 time = { version = "0.3", features = ["formatting", "macros", "parsing"] }
 tokio = { workspace = true, features = ["io-std", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-rustls.workspace = true
@@ -67,7 +72,6 @@ openidconnect = { version = "4.1", default-features = false }
 pollster = "0.4"
 pulseaudio = "0.3"
 resvg = { version = "0.51.0", default-features = false }
-rusty_h264.workspace = true
 smithay.workspace = true
 ua-cryptography-xml-c14n = "0.1.6"
 wayland-client = "0.31"

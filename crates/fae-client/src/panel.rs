@@ -504,6 +504,9 @@ impl Panel {
     }
 
     pub fn hear_files(&mut self, news: courier::News) {
+        if let courier::News::MayUse(may) = &news {
+            self.recordings.may_save = may.videos;
+        }
         self.files.hear(news);
         self.is_stale = true;
     }
@@ -1072,6 +1075,8 @@ impl Panel {
                 if !self.recordings.draw(&context, self.choices.is_muted) {
                     next = None;
                 }
+                // Above the timeline.
+                self.files.draw_going(&context, 72.0);
                 return;
             }
             self.pen.paint(&context, &self.people, scale);

@@ -1,5 +1,7 @@
 //! What everything that egui draws has in common: its look, and how it gets events.
 
+pub use fae_protocol::shapes::color_of;
+
 use crate::glass::Pane;
 use egui::epaint::text::{
     FallbackRequest, FontInsert, FontPriority, FontProvider, FontTweak, InsertFontFamily,
@@ -254,15 +256,6 @@ impl Colors {
             Theme::Dark => &DARK,
         }
     }
-}
-
-/// Everyone has one of these, by their number. The browser has the same.
-pub const PEOPLE: [u32; 8] = [
-    0xc2185b, 0x1565c0, 0xb35900, 0x1b7f5c, 0x7b3fc4, 0x8a6d00, 0x007a8a, 0xc0392b,
-];
-
-pub fn color_of(person: u64) -> u32 {
-    PEOPLE[(person % PEOPLE.len() as u64) as usize]
 }
 
 pub fn opaque(color: u32) -> Color32 {

@@ -23,6 +23,7 @@ pub mod password;
 mod recordings;
 pub mod saving;
 mod security_keys;
+pub mod shapes;
 mod usb;
 pub mod web;
 
@@ -3157,6 +3158,14 @@ mod tests {
             ToServer::Files(FilesWanted::Stop(4)),
             ToServer::Files(FilesWanted::Pause(4)),
             ToServer::Files(FilesWanted::Forget(&[7; 16])),
+            ToServer::Files(FilesWanted::GetVideo {
+                file: FileInfo {
+                    number: 5,
+                    ..FileInfo::default()
+                },
+                since: 1000,
+                until: 61_000,
+            }),
             ToServer::FitEveryone(true),
             ToServer::AskForQuality,
             ToServer::Say(Message {
@@ -3478,7 +3487,12 @@ mod tests {
                 get: false,
                 make_folders: true,
                 pause: true,
+                videos: true,
             })),
+            ToClient::Files(FilesTold::Making {
+                number: 7,
+                percent: 40,
+            }),
             ToClient::Files(FilesTold::Folder(Folder {
                 path: "/home".into(),
                 problem: "None".into(),

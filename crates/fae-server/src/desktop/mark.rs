@@ -1,18 +1,12 @@
 //! The watermark: whose picture this is, all over it. It is drawn into the video here, because
 //! people could remove one that their client draws.
 
+use super::letters::{Letters, Side};
 use super::system::computer;
 use super::{Size, hidden};
-use cosmic_text::{
-    Align, Attrs, Buffer, Color, Family, FontSystem, Metrics, Shaping, SwashCache, Weight, fontdb,
-};
 use std::ops::Range;
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::Arc;
 use time::{Date, OffsetDateTime};
-
-/// The same as in Fae's own clients.
-const FONT: &[u8] = include_bytes!("../../../fae-client/fonts/atkinson.ttf");
-const FAMILY: &str = "Atkinson Hyperlegible Next";
 
 /// Compared to the desktop's height, and never outside these limits.
 const TEXT: f32 = 1.0 / 36.0;
@@ -25,14 +19,6 @@ const SLOPE: f32 = 0.35;
 /// How much of the picture the text covers, from 0 to 255. One line of it is black and the next one
 /// white, so that one of them shows on everything.
 const COVER: f32 = 28.0;
-
-/// With the fonts of this computer after the first name that needs them.
-static FONTS: LazyLock<Mutex<(FontSystem, bool)>> = LazyLock::new(|| {
-    let mut fonts = fontdb::Database::new();
-    fonts.load_font_data(FONT.to_vec());
-    let fonts = FontSystem::new_with_locale_and_db("en-US".into(), fonts);
-    Mutex::new((fonts, false))
-});
 
 /// What someone has in their picture.
 #[derive(Debug, Clone, PartialEq)]
@@ -131,7 +117,8 @@ impl Mark {
 /// cover.
 fn show(name: &str, date: Date, size: Size) -> (usize, Vec<[u8; 4]>, Vec<[u8; 4]>) {
     let height = (f32::from(size.height) * TEXT).clamp(SMALLEST, LARGEST);
-    let text = Text::write(&format!("{name}\n{}, {date}", computer()), height);
+    let text = format!("{name}\n{}, {date}", computer());
+    let text = Letters::write(&text, height, 1.25, Side::Middle);
     let (sin, cos) = SLOPE.sin_cos();
     let (across, down) = (text.width as f32, text.height as f32);
     let width = across * cos + down * sin + height * 2.0;
@@ -154,85 +141,6 @@ fn show(name: &str, date: Date, size: Size) -> (usize, Vec<[u8; 4]>, Vec<[u8; 4]
     let mut light = cover.clone();
     light[..width * (height / 2)].fill([0; 4]);
     (width, light, cover)
-}
-
-/// Text that doesn't rise yet.
-struct Text {
-    width: usize,
-    height: usize,
-    /// How much of each pixel the letters cover.
-    letters: Vec<u8>,
-}
-
-impl Text {
-    fn write(text: &str, size: f32) -> Self {
-        let mut fonts = FONTS.lock().expect("nothing panics while holding it");
-        let (fonts, has_all) = &mut *fonts;
-        let mut buffer = lay_out(fonts, text, size);
-        let mut runs = buffer.layout_runs();
-        if !*has_all && runs.any(|run| run.glyphs.iter().any(|glyph| glyph.glyph_id == 0)) {
-            // That takes up to a second, and most names don't need it.
-            fonts.db_mut().load_system_fonts();
-            *has_all = true;
-            buffer = lay_out(fonts, text, size);
-        }
-        let widest = buffer.layout_runs().map(|run| run.line_w);
-        let width = widest.fold(0.0, f32::max).ceil();
-        buffer.set_size(Some(width), None);
-        buffer.shape_until_scroll(fonts, false);
-        let lines = buffer.layout_runs().count() as f32;
-        let width = width as usize;
-        let height = (lines * buffer.metrics().line_height).ceil() as usize;
-        let mut letters = vec![0; width * height];
-        let mut put = |x: i32, y: i32, cover: u8| {
-            let place = |at: i32| usize::try_from(at).unwrap_or(usize::MAX);
-            let (x, y) = (place(x), place(y));
-            if x < width && y < height {
-                let pixel: &mut u8 = &mut letters[y * width + x];
-                *pixel = cover.max(*pixel);
-            }
-        };
-        let black = Color::rgb(0, 0, 0);
-        buffer.draw(fonts, &mut SwashCache::new(), black, |x, y, w, h, color| {
-            for y in y..y + h as i32 {
-                for x in x..x + w as i32 {
-                    put(x, y, color.a());
-                }
-            }
-        });
-        Self {
-            width,
-            height,
-            letters,
-        }
-    }
-
-    /// How much the letters cover there, from 0 to 1.
-    fn at(&self, x: f32, y: f32) -> f32 {
-        let (left, top) = (x.floor(), y.floor());
-        let is_inside = |at: f32, end: usize| at >= 0.0 && at + 1.0 < end as f32;
-        if !is_inside(left, self.width) || !is_inside(top, self.height) {
-            return 0.0;
-        }
-        let (across, down) = (x - left, y - top);
-        let line = |first: usize| {
-            let [left, right] = [first, first + 1].map(|at| f32::from(self.letters[at]) / 255.0);
-            left + (right - left) * across
-        };
-        let first = top as usize * self.width + left as usize;
-        let (upper, lower) = (line(first), line(first + self.width));
-        upper + (lower - upper) * down
-    }
-}
-
-fn lay_out(fonts: &mut FontSystem, text: &str, size: f32) -> Buffer {
-    let mut buffer = Buffer::new(fonts, Metrics::new(size, size * 1.25));
-    let style = Attrs::new()
-        .family(Family::Name(FAMILY))
-        .weight(Weight::BOLD);
-    buffer.set_text(text, &style, Shaping::Advanced, Some(Align::Center));
-    buffer.shape_until_scroll(fonts, false);
-    buffer
 }
 
 #[cfg(test)]

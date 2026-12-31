@@ -21,6 +21,13 @@ pub enum FilesWanted<'a> {
     Get(FileInfo<'a>),
     /// What `Printed` said, with the same path.
     GetPrinted(FileInfo<'a>),
+    /// A part of a recording as a video. The path is the recording's id.
+    GetVideo {
+        file: FileInfo<'a>,
+        /// In milliseconds since the recording started.
+        since: u32,
+        until: u32,
+    },
     /// In the folder in `path`, or in the one for downloads if that is empty.
     MakeFolder(FileInfo<'a>),
     Received(FileProgress),
@@ -38,6 +45,11 @@ pub enum FilesTold<'a> {
     Folder(Folder<'a>),
     /// The parts follow, from one side or the other.
     Opened(FileInfo<'a>),
+    /// Before that, while the desktop makes the file.
+    Making {
+        number: u64,
+        percent: u8,
+    },
     Part(FilePart<'a>),
     Received(FileProgress),
     /// This person has printed something, as PDF. The path is only to find it again.
@@ -88,6 +100,8 @@ pub struct MayUseFiles {
     pub make_folders: bool,
     /// Whether files can go on from where they were. Older desktops can't.
     pub pause: bool,
+    /// Whether they can get recordings as videos.
+    pub videos: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -237,6 +251,14 @@ impl<'a> FilesWanted<'a> {
             Which::Part(part) => Self::Part(FilePart::read(part?)?),
             Which::Get(file) => Self::Get(FileInfo::read(file?)?),
             Which::GetPrinted(file) => Self::GetPrinted(FileInfo::read(file?)?),
+            Which::GetVideo(video) => {
+                let video = video?;
+                Self::GetVideo {
+                    file: FileInfo::read(video.get_file()?)?,
+                    since: video.get_since(),
+                    until: video.get_until(),
+                }
+            }
             Which::MakeFolder(folder) => Self::MakeFolder(FileInfo::read(folder?)?),
             Which::Received(progress) => Self::Received(FileProgress::read(progress?)),
             Which::Stop(number) => Self::Stop(number),
@@ -252,6 +274,12 @@ impl<'a> FilesWanted<'a> {
             Self::Part(part) => part.write(to.init_part()),
             Self::Get(file) => file.write(to.init_get()),
             Self::GetPrinted(file) => file.write(to.init_get_printed()),
+            Self::GetVideo { file, since, until } => {
+                let mut to = to.init_get_video();
+                to.set_since(*since);
+                to.set_until(*until);
+                file.write(to.init_file());
+            }
             Self::MakeFolder(folder) => folder.write(to.init_make_folder()),
             Self::Received(progress) => progress.write(to.init_received()),
             Self::Stop(number) => to.set_stop(*number),
@@ -266,6 +294,7 @@ impl<'a> FilesWanted<'a> {
             Self::Send(file)
             | Self::Get(file)
             | Self::GetPrinted(file)
+            | Self::GetVideo { file, .. }
             | Self::MakeFolder(file) => file.bytes(),
             Self::Part(part) => part.data.len(),
             Self::Forget(key) => key.len(),
@@ -289,6 +318,7 @@ impl<'a> FilesTold<'a> {
                     get: may.get_get(),
                     make_folders: may.get_make_folders(),
                     pause: may.get_pause(),
+                    videos: may.get_videos(),
                 })
             }
             Which::Folder(folder) => Self::Folder(Folder::read(folder?)?),
@@ -297,6 +327,13 @@ impl<'a> FilesTold<'a> {
             Which::Received(progress) => Self::Received(FileProgress::read(progress?)),
             Which::Done(file) => Self::Done(FileInfo::read(file?)?),
             Which::Printed(file) => Self::Printed(FileInfo::read(file?)?),
+            Which::Making(making) => {
+                let making = making?;
+                Self::Making {
+                    number: making.get_number(),
+                    percent: making.get_percent(),
+                }
+            }
             Which::Stopped(stopped) => {
                 let stopped = stopped?;
                 Self::Stopped {
@@ -315,6 +352,7 @@ impl<'a> FilesTold<'a> {
                 to.set_get(may.get);
                 to.set_make_folders(may.make_folders);
                 to.set_pause(may.pause);
+                to.set_videos(may.videos);
             }
             Self::Folder(folder) => folder.write(to.init_folder()),
             Self::Opened(file) => file.write(to.init_opened()),
@@ -322,6 +360,11 @@ impl<'a> FilesTold<'a> {
             Self::Received(progress) => progress.write(to.init_received()),
             Self::Done(file) => file.write(to.init_done()),
             Self::Printed(file) => file.write(to.init_printed()),
+            Self::Making { number, percent } => {
+                let mut to = to.init_making();
+                to.set_number(*number);
+                to.set_percent(*percent);
+            }
             Self::Stopped { number, reason } => {
                 let mut to = to.init_stopped();
                 to.set_number(*number);
@@ -339,7 +382,7 @@ impl<'a> FilesTold<'a> {
             Self::Opened(file) | Self::Done(file) | Self::Printed(file) => file.bytes(),
             Self::Part(part) => part.data.len(),
             Self::Stopped { reason, .. } => reason.len(),
-            Self::MayUse(_) | Self::Received(_) => 0,
+            Self::MayUse(_) | Self::Received(_) | Self::Making { .. } => 0,
         }
     }
 }

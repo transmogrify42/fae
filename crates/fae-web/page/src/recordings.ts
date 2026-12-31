@@ -1,6 +1,6 @@
 // The windows with the recordings, and with one of them while someone watches it.
 
-import type { Busy, Input, Moment, Only, Person, Recorded, Recording, Shown, Stretch, ToWorker, Watched } from "./between.ts";
+import type { Busy, Film, Input, Moment, Only, Person, Recorded, Recording, Shown, Stretch, ToWorker, Watched } from "./between.ts";
 import { Asking, Talk } from "./asking.ts";
 import * as dialog from "./dialog.ts";
 import { size } from "./files.ts";
@@ -92,6 +92,14 @@ function when(seconds: number): string {
   const time = date.toLocaleTimeString(undefined, { timeStyle: "short" });
   const isToday = date.toDateString() === new Date().toDateString();
   return `${isToday ? "Today" : date.toLocaleDateString(undefined, { dateStyle: "medium" })} at ${time}`;
+}
+
+/** Such as "work 2026-12-26 09.12.mp4". Not every system allows more than that in a name. */
+export function nameOf(title: string, date: Date): string {
+  const [day, time] = clock(date).slice(0, 16).split("T") as [string, string];
+  // Such as ":32", for one without a name.
+  const safe = title.replace(/^:/, "Desktop ").replace(/[\p{Cc}\\/:*?"<>|]/gu, "_");
+  return `${safe} ${day} ${time.replace(":", ".")}.mp4`;
 }
 
 /** Such as 2026-12-26T09:12:00+01:00. */
@@ -393,9 +401,21 @@ class Player {
   #now: Watched | undefined;
   #hiding: number | undefined;
   onClose = (): void => {};
+  /** Asks before a video is made. */
+  #saving = document.querySelector<HTMLDialogElement>("#saving")!;
+  #savers = this.#window.querySelectorAll<HTMLButtonElement>("button.save");
+  #film: Film | undefined;
 
   constructor(tell: (message: ToWorker, transfer?: Transferable[]) => void) {
     this.#tell = tell;
+    dialog.setUp(this.#saving, () => {});
+    this.#saving.querySelector("form")!.addEventListener("submit", () => {
+      this.#tell({ does: "save video", ...this.#film! });
+    });
+    this.#window.querySelector("header .save")!.addEventListener("click", () => {
+      this.#now && this.#askToSave({ from: this.#now.start, to: this.#now.end }, true);
+    });
+    this.#timeline.onSave = (part) => this.#askToSave(part, false);
     dialog.setUp(this.#window, () => {
       this.asking.clear();
       this.#tell({ does: "stop watching" });
@@ -438,6 +458,10 @@ class Player {
     addEventListener("resize", () => this.#place());
   }
 
+  get window(): HTMLDialogElement {
+    return this.#window;
+  }
+
   get isOpen(): boolean {
     return this.#window.open;
   }
@@ -476,7 +500,23 @@ class Player {
   }
 
   close(): void {
+    this.#saving.close();
     this.#window.close();
+  }
+
+  set canSave(can: boolean) {
+    this.#savers.forEach((button) => (button.hidden = !can));
+    can || this.#saving.close();
+  }
+
+  #askToSave({ from, to }: { from: number; to: number }, isAll: boolean): void {
+    const { id, title, started } = this.#recording!;
+    const name = nameOf(title, new Date(started * 1000 + from));
+    this.#film = { recording: id, name, since: Math.floor(from), until: Math.ceil(to) };
+    this.#saving.querySelector(".about")!.textContent = isAll
+      ? `The whole recording, ${lasted(to - from)}.`
+      : `${this.#time(from)} to ${this.#time(to)}, ${lasted(to - from)}.`;
+    this.#saving.showModal();
   }
 
   complain(reason: string): void {

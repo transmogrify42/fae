@@ -73,6 +73,8 @@ pub struct Recordings {
     talk: Talk,
     /// Those that this person can ask.
     pub agents: Vec<String>,
+    /// Whether they can have recordings as videos.
+    pub may_save: bool,
     watching: Option<Watching>,
     /// Counts them, because news of an old one can still be on its way.
     number: u64,
@@ -94,6 +96,7 @@ impl Recordings {
             days: None,
             search: Search::default(),
             agents: Vec::new(),
+            may_save: false,
             watching: None,
             number: 0,
         }
@@ -479,8 +482,14 @@ impl Recordings {
 
     /// The controls over the recording. Returns whether it stays open.
     pub fn draw(&mut self, context: &Context, is_muted: bool) -> bool {
-        (self.watching.as_mut())
-            .is_some_and(|watching| watching.draw(context, is_muted, &self.agents))
+        let Some(watching) = &mut self.watching else {
+            return false;
+        };
+        let is_open = watching.draw(context, is_muted, &self.agents, self.may_save);
+        if let Some((film, name)) = watching.draw_saving(context) {
+            self.loader.pick_video(film, &name);
+        }
+        is_open
     }
 }
 
@@ -513,7 +522,7 @@ fn capital(hours: &str) -> String {
 }
 
 /// Such as "1 hour 5 minutes".
-fn lasted(milliseconds: u32) -> String {
+pub fn lasted(milliseconds: u32) -> String {
     let count = |number: u32, name: &str| match number {
         1 => format!("1 {name}"),
         number => format!("{number} {name}s"),

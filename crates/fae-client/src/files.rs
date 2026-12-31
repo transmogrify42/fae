@@ -134,7 +134,10 @@ impl Files {
                 match self.transfers.iter_mut().find(same) {
                     Some(place) => *place = (transfer, until),
                     // Someone has stopped it already.
-                    None if matches!(transfer.state, State::Going | State::Paused) => {}
+                    None if matches!(
+                        transfer.state,
+                        State::Going | State::Making(_) | State::Paused
+                    ) => {}
                     None => self.transfers.push((transfer, until)),
                 }
             }
@@ -208,19 +211,25 @@ impl Files {
         last.map(|(name, _)| name).unwrap_or_default()
     }
 
+    /// Draws what is on its way in a corner.
+    pub fn draw_going(&mut self, context: &egui::Context, up: f32) {
+        if self.is_open || self.transfers.is_empty() {
+            return;
+        }
+        let area = Area::new(Id::unique("transfers"))
+            .anchor(Align2::RIGHT_BOTTOM, vec2(-16.0, -16.0 - up));
+        area.show(context, |ui| {
+            let frame = card(Colors::of(context), 22).inner_margin(Margin::symmetric(18, 16));
+            frame.show(ui, |ui| {
+                ui.set_width(300.0);
+                self.draw_transfers(ui, 224.0);
+            });
+        });
+    }
+
     /// Draws what is on its way, and where files go that someone drags here.
     pub fn draw_over(&mut self, context: &egui::Context) {
-        if !self.is_open && !self.transfers.is_empty() {
-            let area =
-                Area::new(Id::unique("transfers")).anchor(Align2::RIGHT_BOTTOM, vec2(-16.0, -16.0));
-            area.show(context, |ui| {
-                let frame = card(Colors::of(context), 22).inner_margin(Margin::symmetric(18, 16));
-                frame.show(ui, |ui| {
-                    ui.set_width(300.0);
-                    self.draw_transfers(ui, 224.0);
-                });
-            });
-        }
+        self.draw_going(context, 0.0);
         if self.shows_target() {
             let name = self.shown().map(|folder| self.name_of(&folder.path));
             let text = format!(
@@ -432,7 +441,7 @@ impl Files {
     fn draw_transfers(&mut self, ui: &mut Ui, most: f32) {
         // What is happening now comes first.
         let place = |state: &State| match state {
-            State::Going | State::Paused | State::Failed(_) => 0,
+            State::Going | State::Making(_) | State::Paused | State::Failed(_) => 0,
             State::Waiting => 1,
             State::Done(_) => 2,
         };
@@ -468,6 +477,7 @@ impl Files {
             State::Waiting => "Waiting".into(),
             State::Going if transfer.is_upload => much("Uploading"),
             State::Going => much("Downloading"),
+            State::Making(percent) => format!("Making the video, {percent}%"),
             State::Paused => much("Paused"),
             State::Done(_) if transfer.is_print => "Ready to print".into(),
             State::Done(folder) if transfer.is_upload => {
@@ -599,7 +609,7 @@ fn transfer_row(ui: &mut Ui, transfer: &Transfer, text: &str, can_pause: bool) -
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let is_going = matches!(
                 transfer.state,
-                State::Going | State::Waiting | State::Paused
+                State::Going | State::Making(_) | State::Waiting | State::Paused
             );
             let label = if is_going { "Cancel" } else { "Dismiss" };
             let is_gone = cross(ui, label, true).clicked();
@@ -618,15 +628,19 @@ fn transfer_row(ui: &mut Ui, transfer: &Transfer, text: &str, can_pause: bool) -
         })
         .inner
     });
-    if matches!(transfer.state, State::Going | State::Paused) {
+    let share = match transfer.state {
+        State::Making(percent) => Some(f32::from(percent) / 100.0),
+        State::Going | State::Paused => Some(transfer.bytes as f32 / transfer.size.max(1) as f32),
+        _ => None,
+    };
+    if let Some(share) = share {
         ui.add_space(6.0);
         let (area, response) =
             ui.allocate_exact_size(vec2(ui.available_width(), 4.0), Sense::hover());
         response.widget_info(|| WidgetInfo::labeled(Role::ProgressIndicator, true, text));
         ui.painter().rect_filled(area, 2.0, colors.fill_more);
-        let share = transfer.bytes as f32 / transfer.size.max(1) as f32;
         let done = area.with_max_x(area.left() + area.width() * share);
-        let is_going = transfer.state == State::Going;
+        let is_going = transfer.state != State::Paused;
         let color = if is_going { colors.text } else { colors.dim };
         ui.painter().rect_filled(done, 2.0, color);
     }

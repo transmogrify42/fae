@@ -914,6 +914,15 @@ Exactly one of these at a time.
 | 7 | `makeFolder` | [`File`](#file) | In the folder with this path, or in the one for downloads if that is empty. The answer is `done`, with the name that it has there, or `stopped`. The size doesn't count. |
 | 8 | `pause` | `UInt64` | The desktop keeps what has arrived of this file, as it also does if the connection is lost. To go on, send it again with the same key. To pause a file from the desktop, stop it. |
 | 9 | `forget` | `Data` | The key of a file that nobody wants to go on with. |
+| 10 | `getVideo` | [`VideoOf`](#videoof) | The same as `get`, for a part of a recording as MP4. The desktop makes it first, and says with `making` how far it is. Only for those whose `mayUse` says so. |
+
+### VideoOf
+
+| Number | Name | Type | Meaning |
+| --- | --- | --- | --- |
+| 0 | `file` | [`File`](#file) | Its path is the recording's `id`, and `opened` has its name again. |
+| 1 | `since` | `UInt32` | Both in milliseconds since the recording started. |
+| 2 | `until` | `UInt32` |  |
 
 ### FilesTold
 
@@ -929,6 +938,14 @@ Exactly one of these at a time.
 | 5 | `done` | [`File`](#file) | A whole file has arrived in the desktop, or a folder is there. The path is that of the folder that it is in, and the name is the one it has there. |
 | 6 | `stopped` | [`FileStopped`](#filestopped) |  |
 | 7 | `printed` | [`File`](#file) | This person has printed something, as PDF. There is no number. |
+| 8 | `making` | [`FileMaking`](#filemaking) | Before `opened`, while the desktop makes the file. |
+
+### FileMaking
+
+| Number | Name | Type | Meaning |
+| --- | --- | --- | --- |
+| 0 | `number` | `UInt64` |  |
+| 1 | `percent` | `UInt8` | How much of it is done. |
 
 ### File
 
@@ -974,6 +991,7 @@ How much has arrived. Whoever sends doesn't have more on the way than the connec
 | 1 | `get` | `Bool` |  |
 | 2 | `makeFolders` | `Bool` | Older desktops don't know `makeFolder`, and never answer it. |
 | 3 | `pause` | `Bool` | Older desktops always start over, and don't know `pause`. |
+| 4 | `videos` | `Bool` | Whether they can get recordings as videos. |
 
 ### Folder
 

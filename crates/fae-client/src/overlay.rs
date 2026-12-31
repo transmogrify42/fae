@@ -3,10 +3,10 @@
 
 use crate::people::People;
 use crate::picture::Area;
-use crate::shapes::{Place, hits, outline};
 use crate::ui::{bold, color_of, opaque};
 use egui::text::{LayoutJob, TextFormat, TextWrapping};
 use egui::{Color32, CornerRadius, Pos2, Rect, Stroke as Edge, Vec2, pos2, vec2};
+use fae_protocol::shapes::{Place, hits, outline};
 use fae_protocol::{Light, Line, Look, Mark, Person, Point, Shown, Tool};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};

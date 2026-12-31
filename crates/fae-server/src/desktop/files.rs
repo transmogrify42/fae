@@ -1,6 +1,7 @@
 //! Copies files between the desktop's computer and the person who is connected. Each one has its
 //! own thread, so that a slow disk holds up nothing else.
 
+use super::exporting::export;
 use super::policies::Action;
 use super::system;
 use super::uploads::{About, Place, Upload, Uploads};
@@ -12,8 +13,9 @@ use fae_protocol::{
 use std::collections::HashMap;
 use std::fs::{self, File, Metadata};
 use std::io::{self, ErrorKind, Read, Seek, SeekFrom};
+use std::ops::Range;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 use tokio::sync::{Semaphore, mpsc};
 use tokio::task::spawn_blocking;
@@ -102,6 +104,11 @@ impl Files {
             }
             FilesWanted::Get(file) => self.copy(file, None, from_desktop),
             FilesWanted::GetPrinted(file) => self.copy(file, None, from_printer),
+            FilesWanted::GetVideo { file, since, until } => {
+                self.copy(file, None, move |person, file, arriving| {
+                    from_recording(person, file, since..until, arriving)
+                });
+            }
             FilesWanted::MakeFolder(folder) => {
                 self.copy(folder, None, |person, folder, _| {
                     make_folder(person, folder)
@@ -463,9 +470,16 @@ fn from_desktop(
     let permission = Permission::ask(person, action, path.clone(), about.len())?;
     let name = from.file_name().unwrap_or_default();
     let name = name.to_string_lossy();
-    send(wanted, &name, file, permission, arriving, || {
-        person.note(action, &system::written(&path), about.len());
-    })
+    send(
+        wanted,
+        &name,
+        &Mutex::new(file),
+        permission,
+        arriving,
+        || {
+            person.note(action, &system::written(&path), about.len());
+        },
+    )
 }
 
 /// What someone has printed. The path only says which that is.
@@ -478,22 +492,74 @@ fn from_printer(
     let file = File::open(&path).map_err(explain)?;
     let size = file.metadata().map_err(explain)?.len();
     let permission = Permission::ask(person, Action::Print, path, size)?;
-    send(wanted, &name, file, permission, arriving, || {
-        person.viewers.forget_printed(&wanted.path);
+    send(
+        wanted,
+        &name,
+        &Mutex::new(file),
+        permission,
+        arriving,
+        || {
+            person.viewers.forget_printed(&wanted.path);
+        },
+    )
+}
+
+/// A part of a recording as a video. That can take a while to make.
+fn from_recording(
+    person: &Person,
+    wanted: &FileInfo,
+    part: Range<u32>,
+    arriving: mpsc::Receiver<Arrived>,
+) -> Result<(), String> {
+    let viewers = &person.viewers;
+    let id = &*wanted.path;
+    let recording = viewers.recording(person.id, id)?;
+    // The name is the person's own choice, so the policies hear of another one.
+    let path = recording.folder.join("recording.mp4");
+    let action = Action::FileDownload;
+    // Before the work, and then again with the size.
+    Permission::ask(person, action, path.clone(), 0)?;
+    let ready = viewers.video(id, &part);
+    let file = if let Some(ready) = ready {
+        ready
+    } else {
+        let number = wanted.number;
+        let go_on =
+            |percent| person.tell(FilesTold::Making { number, percent }) && !arriving.is_closed();
+        go_on(0);
+        let make = || {
+            // People still use the desktop meanwhile. This is about one thread, which ends after that.
+            system::stand_back();
+            export(&recording, part.clone(), go_on)
+        };
+        let made = std::thread::scope(|scope| scope.spawn(make).join());
+        let made = made.map_err(|_| "The video couldn't be made")??;
+        let Some(made) = made else { return Ok(()) };
+        viewers.keep_video(id, part, made)
+    };
+    let size = {
+        let file = file.lock().map_err(|_| GONE)?;
+        file.metadata().map_err(explain)?.len()
+    };
+    let permission = Permission::ask(person, action, path, size)?;
+    send(wanted, &wanted.name, &file, permission, arriving, || {
+        viewers.note_recording(person.id, "saved a recording as a video", id);
     })
 }
 
-/// Sends a file that is open, or the rest of it. `is_done` comes before the last part.
+/// Sends a file that is open, or the rest of it. `is_done` comes before the last part. Others may
+/// read the same one.
 fn send(
     wanted: &FileInfo,
     name: &str,
-    mut file: File,
+    file: &Mutex<File>,
     mut permission: Permission,
     mut arriving: mpsc::Receiver<Arrived>,
     is_done: impl FnOnce(),
 ) -> Result<(), String> {
     let person = permission.person;
-    let about = file.metadata().map_err(explain)?;
+    let open = || file.lock().map_err(|_| GONE);
+    let about = open()?.metadata().map_err(explain)?;
     let (number, size, changed) = (wanted.number, about.len(), changed(&about));
     // The rest of another version would make a file that never was.
     let is_same = changed != 0 && wanted.changed == changed && wanted.size == size;
@@ -502,7 +568,6 @@ fn send(
     } else {
         0
     };
-    file.seek(SeekFrom::Start(from)).map_err(explain)?;
     person.tell(FilesTold::Opened(FileInfo {
         number,
         path: system::written(&permission.path).into(),
@@ -528,14 +593,18 @@ fn send(
         }
         permission.still()?;
         let most = (size - sent).min(PART as u64) as usize;
-        let count = file.read(&mut part[..most]).map_err(explain)?;
+        let count = {
+            let mut file = open()?;
+            file.seek(SeekFrom::Start(sent)).map_err(explain)?;
+            file.read(&mut part[..most]).map_err(explain)?
+        };
         if count == 0 {
             return Err(HAS_CHANGED.into());
         }
         sent += count as u64;
         // The last part makes it whole for the other side, so this has to come first.
         if sent == size {
-            let now = file.metadata().map_err(explain)?;
+            let now = open()?.metadata().map_err(explain)?;
             if now.len() != size || now.modified().ok() != about.modified().ok() {
                 return Err(HAS_CHANGED.into());
             }
@@ -560,6 +629,7 @@ mod tests {
     use crate::desktop::client::Client;
     use crate::desktop::keys::Grant;
     use crate::desktop::viewers::tests::{nobody, nobody_with, policies};
+    use crate::desktop::{exporting, recordings};
     use fae_protocol::{Access, Received, receive};
     use std::path::Path;
 
@@ -983,5 +1053,72 @@ mod tests {
         fs::write(test.folder.join("a"), "1").unwrap();
         let answer = test.get(2, &test.folder.join("a")).await;
         assert_eq!(answer, Err(NOT_FROM.into()));
+    }
+
+    #[tokio::test]
+    async fn a_video_goes_on_after_a_new_connection_without_being_made_again() {
+        let store = recordings::tests::store("videos");
+        let id = exporting::tests::record(&store);
+        let viewers = nobody();
+        viewers.record_into(store, "work");
+        let mut test = Test::new("videos", &viewers, Grant::owner());
+        let wanted = |number, from, size, changed| FilesWanted::GetVideo {
+            file: FileInfo {
+                number,
+                path: id.clone().into(),
+                name: "work.mp4".into(),
+                is_again: number > 1,
+                from,
+                size,
+                changed,
+                ..FileInfo::default()
+            },
+            since: 0,
+            until: 500,
+        };
+        test.files.wanted(wanted(1, 0, 0, 0));
+        let mut percents = Vec::new();
+        let opened = loop {
+            match test.next().await.to_client().unwrap().unwrap() {
+                ToClient::Files(FilesTold::Making { percent, .. }) => percents.push(percent),
+                ToClient::Files(FilesTold::Opened(file)) => break file.into_owned(),
+                other => panic!("{other:?}"),
+            }
+        };
+        assert!(percents[0] == 0 && percents.is_sorted());
+        assert_eq!(opened.name, "work.mp4");
+
+        test.connect_again(Grant::owner());
+        test.files
+            .wanted(wanted(2, 100, opened.size, opened.changed));
+        let message = test.next().await;
+        let Some(ToClient::Files(FilesTold::Opened(again))) = message.to_client().unwrap() else {
+            panic!("it was made again");
+        };
+        assert_eq!((again.from, again.size), (100, opened.size));
+
+        let refuses = r#"permit (principal, action, resource);
+            forbid (principal, action == Fae::Action::"fileDownload", resource)
+            when { context has file && context.file.path like "*.mp4" };"#;
+        let viewers = nobody_with(policies("videos", refuses));
+        let store = recordings::tests::store("no-videos");
+        let id = exporting::tests::record(&store);
+        viewers.record_into(store, "work");
+        let mut test = Test::new("no-videos", &viewers, Grant::owner());
+        test.files.wanted(FilesWanted::GetVideo {
+            file: test.info(1, "work.txt", 0),
+            since: 0,
+            until: 500,
+        });
+        assert_eq!(test.answer().await, "stopped: This recording is gone");
+        test.files.wanted(FilesWanted::GetVideo {
+            file: FileInfo {
+                path: id.into(),
+                ..test.info(2, "work.txt", 0)
+            },
+            since: 0,
+            until: 500,
+        });
+        assert_eq!(test.answer().await, format!("stopped: {NOT_FROM}"));
     }
 }

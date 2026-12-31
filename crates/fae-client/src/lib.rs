@@ -61,7 +61,6 @@ mod serial_port;
 pub mod service;
 pub mod session;
 mod settings;
-mod shapes;
 mod shortcuts;
 mod signing;
 pub mod sound;

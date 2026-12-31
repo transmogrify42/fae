@@ -164,12 +164,23 @@ impl Only {
     }
 }
 
+/// What this person can do with a recording, apart from watching it.
+#[derive(Clone, Copy)]
+pub struct Can {
+    /// There is an agent to ask.
+    pub ask: bool,
+    /// As a video.
+    pub save: bool,
+}
+
 /// What someone wants.
 pub enum Wish {
     Seek(u32),
     /// A small picture of this time.
     Peek(u32),
     Ask,
+    /// The part that is chosen, as a video.
+    Save,
 }
 
 /// The mouse button is down.
@@ -293,7 +304,7 @@ impl Timeline {
         ui: &mut Ui,
         now: Watched,
         time: &dyn Fn(u32) -> String,
-        can_ask: bool,
+        can: Can,
     ) -> Option<Wish> {
         let size = vec2(ui.available_width(), HEIGHT);
         let (area, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
@@ -337,13 +348,14 @@ impl Timeline {
             let middle = place((chosen.from + chosen.to) / 2.0).clamp(area.left(), area.right());
             let above = pos2(middle, area.top() - 14.0);
             has_card = true;
-            match draw_chosen(ui.ctx(), above, chosen, time, can_ask) {
+            match draw_chosen(ui.ctx(), above, chosen, time, can) {
                 Some(Answer::Zoom) => {
                     let middle = (chosen.from + chosen.to) / 2.0;
                     self.shown = Some(chosen.zoom(1.1, middle, whole));
                     self.chosen = None;
                 }
                 Some(Answer::Ask) => wish = Some(Wish::Ask),
+                Some(Answer::Save) => wish = Some(Wish::Save),
                 None => {}
             }
         }
@@ -538,6 +550,7 @@ fn keep_above(context: &Context, shown: &egui::Response, above: Pos2) {
 enum Answer {
     Zoom,
     Ask,
+    Save,
 }
 
 /// What to do with the part that someone has chosen.
@@ -546,7 +559,7 @@ fn draw_chosen(
     above: Pos2,
     chosen: Part,
     time: &dyn Fn(u32) -> String,
-    can_ask: bool,
+    can: Can,
 ) -> Option<Answer> {
     let there = Area::new(Id::unique("what is chosen"))
         .order(Order::Foreground)
@@ -569,8 +582,11 @@ fn draw_chosen(
                     if button(ui, "Zoom in", false, vec2(0.0, 36.0)).clicked() {
                         answer = Some(Answer::Zoom);
                     }
-                    if can_ask && button(ui, "Ask an agent", false, vec2(0.0, 36.0)).clicked() {
+                    if can.ask && button(ui, "Ask an agent", false, vec2(0.0, 36.0)).clicked() {
                         answer = Some(Answer::Ask);
+                    }
+                    if can.save && button(ui, "Save as video", false, vec2(0.0, 36.0)).clicked() {
+                        answer = Some(Answer::Save);
                     }
                     answer
                 })

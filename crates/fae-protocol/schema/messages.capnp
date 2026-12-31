@@ -675,7 +675,16 @@ struct FilesWanted {
     # To go on, send it again with the same key. To pause a file from the desktop, stop it.
     forget @9 :Data;
     # The key of a file that nobody wants to go on with.
+    getVideo @10 :VideoOf;
+    # The same as `get`, for a part of a recording as MP4. The desktop makes it first, and says with
+    # `making` how far it is. Only for those whose `mayUse` says so.
   }
+}
+
+struct VideoOf {
+  file @0 :File;               # Its path is the recording's `id`, and `opened` has its name again.
+  since @1 :UInt32;            # Both in milliseconds since the recording started.
+  until @2 :UInt32;
 }
 
 struct FilesTold {
@@ -693,7 +702,13 @@ struct FilesTold {
     # that it is in, and the name is the one it has there.
     stopped @6 :FileStopped;
     printed @7 :File;          # This person has printed something, as PDF. There is no number.
+    making @8 :FileMaking;     # Before `opened`, while the desktop makes the file.
   }
+}
+
+struct FileMaking {
+  number @0 :UInt64;
+  percent @1 :UInt8;           # How much of it is done.
 }
 
 struct File {
@@ -735,6 +750,7 @@ struct MayUseFiles {
   get @1 :Bool;
   makeFolders @2 :Bool;        # Older desktops don't know `makeFolder`, and never answer it.
   pause @3 :Bool;              # Older desktops always start over, and don't know `pause`.
+  videos @4 :Bool;             # Whether they can get recordings as videos.
 }
 
 struct Folder {

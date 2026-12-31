@@ -6832,7 +6832,13 @@ export const FilesWanted_Which = {
 * The key of a file that nobody wants to go on with.
 *
 */
-  FORGET: 9
+  FORGET: 9,
+  /**
+* The same as `get`, for a part of a recording as MP4. The desktop makes it first, and says with
+* `making` how far it is. Only for those whose `mayUse` says so.
+*
+*/
+  GET_VIDEO: 10
 } as const;
 export type FilesWanted_Which = (typeof FilesWanted_Which)[keyof typeof FilesWanted_Which];
 /**
@@ -6851,6 +6857,7 @@ export class FilesWanted extends $.Struct {
   static readonly MAKE_FOLDER = FilesWanted_Which.MAKE_FOLDER;
   static readonly PAUSE = FilesWanted_Which.PAUSE;
   static readonly FORGET = FilesWanted_Which.FORGET;
+  static readonly GET_VIDEO = FilesWanted_Which.GET_VIDEO;
   static readonly _capnp = {
     displayName: "FilesWanted",
     id: "d9408ecc3e63646d",
@@ -7100,10 +7107,86 @@ export class FilesWanted extends $.Struct {
     $.utils.setUint16(0, 9, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
+  _adoptGetVideo(value: $.Orphan<VideoOf>): void {
+    $.utils.setUint16(0, 10, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownGetVideo(): $.Orphan<VideoOf> {
+    return $.utils.disown(this.getVideo);
+  }
+  /**
+* The same as `get`, for a part of a recording as MP4. The desktop makes it first, and says with
+* `making` how far it is. Only for those whose `mayUse` says so.
+*
+*/
+  get getVideo(): VideoOf {
+    $.utils.testWhich("getVideo", $.utils.getUint16(0, this), 10, this);
+    return $.utils.getStruct(0, VideoOf, this);
+  }
+  _hasGetVideo(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initGetVideo(): VideoOf {
+    $.utils.setUint16(0, 10, this);
+    return $.utils.initStructAt(0, VideoOf, this);
+  }
+  get _isGetVideo(): boolean {
+    return $.utils.getUint16(0, this) === 10;
+  }
+  set getVideo(value: VideoOf) {
+    $.utils.setUint16(0, 10, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
   toString(): string { return "FilesWanted_" + super.toString(); }
   which(): FilesWanted_Which {
     return $.utils.getUint16(0, this) as FilesWanted_Which;
   }
+}
+export class VideoOf extends $.Struct {
+  static readonly _capnp = {
+    displayName: "VideoOf",
+    id: "c2cd1e1867de8803",
+    size: new $.ObjectSize(8, 1),
+  };
+  _adoptFile(value: $.Orphan<File>): void {
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownFile(): $.Orphan<File> {
+    return $.utils.disown(this.file);
+  }
+  /**
+* Its path is the recording's `id`, and `opened` has its name again.
+*
+*/
+  get file(): File {
+    return $.utils.getStruct(0, File, this);
+  }
+  _hasFile(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initFile(): File {
+    return $.utils.initStructAt(0, File, this);
+  }
+  set file(value: File) {
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  /**
+* Both in milliseconds since the recording started.
+*
+*/
+  get since(): number {
+    return $.utils.getUint32(0, this);
+  }
+  set since(value: number) {
+    $.utils.setUint32(0, value, this);
+  }
+  get until(): number {
+    return $.utils.getUint32(4, this);
+  }
+  set until(value: number) {
+    $.utils.setUint32(4, value, this);
+  }
+  toString(): string { return "VideoOf_" + super.toString(); }
 }
 export const FilesTold_Which = {
   /**
@@ -7132,7 +7215,12 @@ export const FilesTold_Which = {
 * This person has printed something, as PDF. There is no number.
 *
 */
-  PRINTED: 7
+  PRINTED: 7,
+  /**
+* Before `opened`, while the desktop makes the file.
+*
+*/
+  MAKING: 8
 } as const;
 export type FilesTold_Which = (typeof FilesTold_Which)[keyof typeof FilesTold_Which];
 export class FilesTold extends $.Struct {
@@ -7144,6 +7232,7 @@ export class FilesTold extends $.Struct {
   static readonly DONE = FilesTold_Which.DONE;
   static readonly STOPPED = FilesTold_Which.STOPPED;
   static readonly PRINTED = FilesTold_Which.PRINTED;
+  static readonly MAKING = FilesTold_Which.MAKING;
   static readonly _capnp = {
     displayName: "FilesTold",
     id: "b8bc66d4ba10e295",
@@ -7368,10 +7457,63 @@ export class FilesTold extends $.Struct {
     $.utils.setUint16(0, 7, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
+  _adoptMaking(value: $.Orphan<FileMaking>): void {
+    $.utils.setUint16(0, 8, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownMaking(): $.Orphan<FileMaking> {
+    return $.utils.disown(this.making);
+  }
+  /**
+* Before `opened`, while the desktop makes the file.
+*
+*/
+  get making(): FileMaking {
+    $.utils.testWhich("making", $.utils.getUint16(0, this), 8, this);
+    return $.utils.getStruct(0, FileMaking, this);
+  }
+  _hasMaking(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initMaking(): FileMaking {
+    $.utils.setUint16(0, 8, this);
+    return $.utils.initStructAt(0, FileMaking, this);
+  }
+  get _isMaking(): boolean {
+    return $.utils.getUint16(0, this) === 8;
+  }
+  set making(value: FileMaking) {
+    $.utils.setUint16(0, 8, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
   toString(): string { return "FilesTold_" + super.toString(); }
   which(): FilesTold_Which {
     return $.utils.getUint16(0, this) as FilesTold_Which;
   }
+}
+export class FileMaking extends $.Struct {
+  static readonly _capnp = {
+    displayName: "FileMaking",
+    id: "8f972e4f2f62c37e",
+    size: new $.ObjectSize(16, 0),
+  };
+  get number(): bigint {
+    return $.utils.getUint64(0, this);
+  }
+  set number(value: bigint) {
+    $.utils.setUint64(0, value, this);
+  }
+  /**
+* How much of it is done.
+*
+*/
+  get percent(): number {
+    return $.utils.getUint8(8, this);
+  }
+  set percent(value: number) {
+    $.utils.setUint8(8, value, this);
+  }
+  toString(): string { return "FileMaking_" + super.toString(); }
 }
 export class File extends $.Struct {
   static readonly _capnp = {
@@ -7582,6 +7724,16 @@ export class MayUseFiles extends $.Struct {
   }
   set pause(value: boolean) {
     $.utils.setBit(3, value, this);
+  }
+  /**
+* Whether they can get recordings as videos.
+*
+*/
+  get videos(): boolean {
+    return $.utils.getBit(4, this);
+  }
+  set videos(value: boolean) {
+    $.utils.setBit(4, value, this);
   }
   toString(): string { return "MayUseFiles_" + super.toString(); }
 }

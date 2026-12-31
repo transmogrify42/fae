@@ -21,12 +21,14 @@ mod details;
 mod encoders;
 mod encoding;
 mod exact;
+mod exporting;
 mod files;
 mod hidden;
 mod history;
 pub(crate) mod idle;
 mod input;
 pub(crate) mod keys;
+mod letters;
 #[cfg(target_os = "linux")]
 pub(crate) mod linux;
 mod listening;

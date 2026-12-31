@@ -7,8 +7,10 @@ use crate::desktop::policies::Action;
 use crate::desktop::recordings::{About, DAY, Kept, Recorder, Recording, Screen, Store};
 use fae_protocol::{Access, Person, ToClient};
 use serde_json::json;
-use std::sync::Arc;
+use std::fs::File;
+use std::ops::Range;
 use std::sync::mpsc::SyncSender;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// How far apart the whole pictures are from which someone can start to watch.
@@ -27,6 +29,9 @@ const LONGEST: Duration = DAY.saturating_mul(2);
 /// How often recordings that have expired go away.
 const CLEAN: Duration = Duration::from_secs(60 * 60);
 
+/// How long to keep a video. Nothing in it is encrypted, so not for long.
+const VIDEO: Duration = Duration::from_secs(10 * 60);
+
 /// Nobody who is connected has this number, so recordings get what everyone shows.
 pub(super) const NOBODY: u64 = u64::MAX;
 
@@ -43,6 +48,16 @@ pub(super) struct Tapes {
     stills: Option<SyncSender<Still>>,
     /// When those that have expired went away.
     cleaned: Option<Instant>,
+    /// The last one that was made. Others go on with theirs.
+    video: Option<Video>,
+}
+
+/// A part of a recording as a video. It is gone when nobody has it open.
+struct Video {
+    recording: String,
+    part: Range<u32>,
+    file: Arc<Mutex<File>>,
+    since: Instant,
 }
 
 struct Tape {
@@ -235,6 +250,7 @@ impl Viewers {
             running: Vec::new(),
             stills: None,
             cleaned: Some(Instant::now()),
+            video: None,
         };
     }
 
@@ -444,6 +460,7 @@ impl Viewers {
             .extract_if(.., |tape| tape.recorder.has_ended())
             .collect();
         let tapes = &mut list.tapes;
+        (tapes.video).take_if(|video| video.since.elapsed() >= VIDEO);
         if tapes.cleaned.is_some_and(|at| at.elapsed() >= CLEAN)
             && let Some(store) = tapes.store.clone()
         {
@@ -514,6 +531,26 @@ impl Viewers {
         let list = self.list();
         let mut tapes = list.tapes.running.iter();
         tapes.any(|tape| tape.recorder.id == recording)
+    }
+
+    /// The video of this part of a recording, if it is still there from before.
+    pub fn video(&self, recording: &str, part: &Range<u32>) -> Option<Arc<Mutex<File>>> {
+        let list = self.list();
+        let video = list.tapes.video.as_ref();
+        let video = video.filter(|video| video.recording == recording && video.part == *part);
+        video.map(|video| Arc::clone(&video.file))
+    }
+
+    /// Whoever loses the connection doesn't have to wait until it is made again.
+    pub fn keep_video(&self, recording: &str, part: Range<u32>, file: File) -> Arc<Mutex<File>> {
+        let file = Arc::new(Mutex::new(file));
+        self.list().tapes.video = Some(Video {
+            recording: recording.into(),
+            part,
+            file: Arc::clone(&file),
+            since: Instant::now(),
+        });
+        file
     }
 
     /// Writes down that someone has watched or deleted a recording.

@@ -439,6 +439,8 @@ impl Viewers {
                 get: may_get,
                 make_folders: may_send,
                 pause: may_send || may_get,
+                // The buttons for it wait until their design is approved.
+                videos: false,
             };
             let could_use_files = std::mem::replace(&mut member.may_use_files, may_use_files);
             let may_listen = may(Action::Listen);

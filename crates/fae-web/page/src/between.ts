@@ -104,6 +104,7 @@ export type Input =
   | { does: "upload folder"; key: number; name: string; folder: string }
   | { does: "fill folder"; key: number; is: Item["is"] }
   | { does: "download"; path: string; size: number }
+  | ({ does: "save video" } & Film)
   | { does: "stop copying" | "pause copying" | "resume copying"; key: number }
   | { does: "record"; isOn: boolean }
   /** How much of its past the desktop keeps. Zero stops that. */
@@ -212,6 +213,9 @@ export type Watching =
 /** Something in a folder that someone uploads: a file, another folder, or why it is left out. */
 export type Item = { name: string; is: File | Item[] | string };
 
+/** A part of a recording that someone wants as a video, in milliseconds since it started. */
+export type Film = { recording: string; name: string; since: number; until: number };
+
 /** A file on its way to the desktop or from there, or a folder with everything in it. */
 export type Transfer = {
   key: number;
@@ -222,6 +226,8 @@ export type Transfer = {
   /** Both in bytes. */
   size: number;
   bytes: number;
+  /** How much of the video is done while the desktop still makes it. */
+  percent?: number;
   state: "waiting" | "going" | "paused" | "done" | "failed";
   /** Why it failed, or the folder in the desktop that it is in now. */
   text: string;
@@ -462,7 +468,7 @@ export type ToPage =
   /** In the desktop. */
   | { tells: "copied"; things: Blob[]; number: number }
   | { tells: "clippings"; about: string; data: Uint8Array<ArrayBuffer> }
-  | { tells: "may copy files"; canSend: boolean; canGet: boolean; canPause: boolean }
+  | { tells: "may copy files"; canSend: boolean; canGet: boolean; canPause: boolean; canSaveVideos: boolean }
   | { tells: "folder"; folder: Folder }
   | { tells: "copying"; transfer: Transfer }
   /** From the desktop, or something that was printed there. */

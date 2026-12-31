@@ -151,6 +151,13 @@ export class Files {
     return this.#canSend || this.#canGet;
   }
 
+  /** What is on its way shows in this window while it is open. */
+  goWith(window: HTMLDialogElement): void {
+    window.addEventListener("toggle", () => {
+      window.open ? window.append(this.#going) : this.#attach();
+    });
+  }
+
   open(): void {
     this.#window.dataset.can = this.#canGet ? "browse" : "send";
     if (this.#canGet) {
@@ -356,11 +363,12 @@ export class Files {
     name.textContent = name.title = transfer.name;
     row.querySelector("small")!.textContent = this.#describe(transfer);
     const bar = row.querySelector("progress")!;
-    bar.max = Math.max(1, transfer.size);
-    bar.value = transfer.bytes;
+    const isMaking = transfer.percent !== undefined;
+    bar.max = isMaking ? 100 : Math.max(1, transfer.size);
+    bar.value = transfer.percent ?? transfer.bytes;
     bar.ariaLabel = transfer.name;
     const pause = row.querySelector<HTMLButtonElement>("button.pause")!;
-    pause.hidden = state !== "paused" && !(state === "going" && this.#canPause && !transfer.isPrint);
+    pause.hidden = state !== "paused" && !(state === "going" && this.#canPause && !transfer.isPrint && !isMaking);
     pause.title = pause.ariaLabel = state === "paused" ? "Resume" : "Pause";
     const close = row.querySelector<HTMLButtonElement>(".close")!;
     close.title = close.ariaLabel = state === "done" || state === "failed" ? "Dismiss" : "Cancel";
@@ -372,11 +380,14 @@ export class Files {
     }
   }
 
-  #describe({ state, isUpload, isPrint, bytes, size: all, text }: Transfer): string {
+  #describe({ state, isUpload, isPrint, bytes, size: all, percent, text }: Transfer): string {
     switch (state) {
       case "waiting":
         return "Waiting";
       case "going":
+        if (percent !== undefined) {
+          return `Making the video, ${percent}%`;
+        }
         return `${isUpload ? "Uploading" : "Downloading"}, ${size(bytes)} of ${size(all)}`;
       case "paused":
         return `Paused, ${size(bytes)} of ${size(all)}`;

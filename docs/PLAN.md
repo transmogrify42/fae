@@ -1919,7 +1919,7 @@ The native clients and the browser get their own screens:
     18 MB and 3.9 GB in an hour. A still desktop takes nothing.
   - A jump took 45 to 70 ms on the same computer.
   - Not done: files that have expired are only deleted when their owner starts a desktop or opens the
-    list. The chat and the whiteboard aren't recorded. Recordings can't be saved as a normal video.
+    list. The chat and the whiteboard aren't recorded.
 - Watermarks are done: the person's name, the computer and the date, faint and all over the picture. A policy decides
   who has one, with the action `skipWatermark`. Nobody has one by default.
   - The desktop draws it into the video. A changed client or a browser's tools can't remove it, and every client shows it.
@@ -2785,6 +2785,14 @@ Results so far:
   "Connecting…". Needs a picture first.
 - [ ] Recordings can be exported as MP4, a whole one or the part that someone chooses, with its sound, in the app and in browsers. The
   file isn't encrypted, and the person hears that before. It follows the policies for taking files out of the desktop.
+  - Done: the server makes the video (`desktop/exporting.rs`), and the app and browsers save it like any download, with
+    progress, pause and cancel. After a lost connection it goes on, because the server keeps the last video for 10 minutes.
+  - The video has the desktop, drawings, pointers with names, and the sound of the desktop and of calls. It has at most 60
+    pictures each second, and one size. The MP4 file and its AAC sound come from crates in Rust, the video from x264.
+  - 19 seconds of 1080p with a playing video took 5 seconds on 4 cores, and became 14 MB. 13 seconds at 1280x800 took 1 to
+    1.4 seconds, and became 2 to 3 MB. One hour of constant movement at 1080p would take about 16 minutes.
+  - Left: the buttons are built but hidden (`videos` in `viewers/people.rs`) until their design is approved. Then the docs.
+  - Untested: macOS, Windows, recordings from GPU encoders, Safari and Firefox.
 - [ ] Audits of the features and the ease of use of these, compared with Fae.
 
 ## Open questions
