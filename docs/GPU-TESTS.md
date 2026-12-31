@@ -331,7 +331,6 @@ These goals are in `PLAN.md`, but `scripts/compare` can't test them yet. In this
 | Sunshine with Moonlight | All tests above, on the GPU, with its key delay | `/dev/uinput` for its keys, and a build of Moonlight. The keyboard it makes there belongs to the whole computer, so its keys must be kept away from the desktop outside the container |
 | Apollo with Moonlight | The same | As Sunshine. It has builds for Linux, but its virtual display is only for Windows, so it needs a desktop that is already there |
 | RustDesk | The same | Its direct access by address, which needs no account and no server. Not tried yet |
-| Parsec | None. Its documentation says that it can't share a Linux desktop, only connect from one. It also needs an account | Nothing |
 | A viewer on another computer | The good link again, for the load of each side without the other. A Mac will do: all products have a viewer for it, or use Chrome | A program for macOS that does what `probe.c` does on X11: it counts the pictures on the screen and presses keys. macOS asks the person to allow both. The container's ports have to be open to the local network, and both computers should be on a cable |
 
 A product that can't do a test gets a line that says so, and isn't left out.

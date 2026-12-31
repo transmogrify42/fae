@@ -2779,8 +2779,8 @@ Results so far:
     picture in 32 strips, and GNOME drew it again.
 - [ ] When all tests with the GPU are done, the same tests with the same five products on the CPU only. Before they start, check
   the settings that each project recommends for computers without a GPU.
-- [ ] After that, the same tests with Sunshine on a GPU, with its key delay, its fork Apollo,
-  RustDesk and Parsec. Check first which of them can share a Linux desktop without an account.
+- [ ] After that, the same tests with Sunshine on a GPU, with its key delay, its fork Apollo
+  and RustDesk.
 - [ ] Later: H.265, which needs less data than H.264, on GPUs that have it and in viewers that can
   decode it. Look at what its patents mean for Fae first.
 - [ ] Errors on the page of browsers have a better place and plainer words than the line for
