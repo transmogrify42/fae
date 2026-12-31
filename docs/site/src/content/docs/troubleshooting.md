@@ -133,7 +133,7 @@ In a browser, click into the virtual desktop. Browsers don't play sound before t
 
 If only one program is silent, it may not support PulseAudio, which virtual desktops use for sound. For programs that use ALSA, install the PulseAudio plugin for ALSA on the server.
 
-## An app won't open
+## "Can't open display" over SSH
 
 If you start a program from a terminal outside the virtual desktop, for example over SSH, it doesn't know where to open. Add the number of your virtual desktop:
 
@@ -143,7 +143,9 @@ DISPLAY=:32 xterm
 
 For this, `xauth` has to be installed on the server.
 
-If VS Code or another program closes at once, there may be no file watchers left. Linux gives each person 128 for all their programs, and one GNOME desktop takes about 40. Stop a virtual desktop that you don't need, and start the program again:
+## VS Code or another app closes right away
+
+There may be no file watchers left. Linux gives each person 128 for all their programs, and one GNOME desktop takes about 40. Stop a virtual desktop that you don't need, and start the program again:
 
 ```sh
 fae list
