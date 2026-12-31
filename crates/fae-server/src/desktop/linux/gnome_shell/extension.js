@@ -1,4 +1,4 @@
-// Tells Fae which window someone uses. GNOME tells that to nobody else.
+// Tells Fae which window someone uses, which GNOME tells to nobody else. And asks for passwords here.
 
 import Gio from 'gi://Gio';
 import Shell from 'gi://Shell';
@@ -29,8 +29,48 @@ function opensWithoutOverview() {
     return schema?.has_key(wish) && new Gio.Settings({settings_schema: schema}).get_boolean(wish);
 }
 
+// For each login, the system lets only one GNOME ask for the passwords of administrators. If someone is
+// also signed in at the computer, its monitor would show what programs from here ask. But whoever asks for
+// a single program comes first, so GNOME's usual window is registered for each of them.
+class Questions {
+    async start() {
+        const [{default: Agent}, {default: Polkit}, {Component}] = await Promise.all([
+            import('gi://PolkitAgent'),
+            import('gi://Polkit'),
+            import('resource:///org/gnome/shell/ui/components/polkitAgent.js'),
+        ]);
+        const known = new Set();
+        const agent = new Component();
+        const user = new Gio.Credentials().get_unix_user();
+        this._ask = process => {
+            if (process <= 0 || known.has(process))
+                return;
+            known.add(process);
+            try {
+                const {NONE} = Agent.RegisterFlags;
+                const subject = Polkit.UnixProcess.new_for_owner(process, 0, user);
+                // GNOME's own `register` is for the whole login.
+                Agent.Listener.prototype.register.call(agent, NONE, subject, `/org/fae/Questions/${process}`, null);
+            } catch (reason) {
+                console.warn(`Passwords for ${process} may be asked for elsewhere: ${reason.message}`);
+            }
+        };
+        // It asks for itself, and for what it starts.
+        this._ask(new Gio.Credentials().get_unix_pid());
+        for (const window of global.display.list_all_windows())
+            this._ask(window.get_pid());
+        global.display.connectObject('window-created', (_, window) => this._ask(window.get_pid()), this);
+    }
+
+    stop() {
+        global.display.disconnectObject(this);
+    }
+}
+
 export default class InFront {
     enable() {
+        this._questions = new Questions();
+        this._questions.start().catch(reason => console.warn(`Passwords may be asked for elsewhere: ${reason.message}`));
         this._object = Gio.DBusExportedObject.wrapJSObject(ABOUT, this);
         this._object.export(Gio.DBus.session, '/org/fae/InFront');
         if (Main.layoutManager._startingUp && opensWithoutOverview())
@@ -38,6 +78,8 @@ export default class InFront {
     }
 
     disable() {
+        this._questions.stop();
+        this._questions = null;
         Main.layoutManager.disconnectObject(this);
         this._object.unexport();
         this._object = null;

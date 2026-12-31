@@ -2406,11 +2406,15 @@ Results so far:
     Stopping takes 0.47 s, and took 0.41 s.
   - "Sharper text" also makes things twice as large in GNOME on Wayland on a screen with twice as many pixels, so they stay as they were.
     The client says how large, and Fae takes the nearest that GNOME can do. GNOME forgets it with each new size, also what someone chose
-    in its settings, so Fae gives it back. Tested with 140 new sizes in two desktops, a scale chosen by hand, and two monitors. Not tested
+    in its settings, so Fae gives it back, also after the desktop was stopped and started again. Tested with 140 new sizes in two desktops, a scale chosen by hand, and two monitors. Not tested
     on a Mac, and on several monitors GNOME still forgets it.
   - If the store is locked, the question for its password appears in the desktop where a program needs it, and
     not in the session where the store runs. Tested with a store and a second session made up for it: the right and a
     wrong password, Escape, and a program that ends while it asks. The other session gets its own questions as before.
+  - The question for an administrator's password, such as when the App Center installs something, went to the computer's monitor if
+    someone was signed in there. The system lets one GNOME ask for each login, but whoever asks for a single program comes first. So Fae's
+    extension registers GNOME's window for each program with a window here. Tested with requests that were cancelled, on GNOME 50. It needs GNOME
+    45 or newer, because the extension does. Not covered: programs without a window that GNOME didn't start itself.
   - Someone who starts Fae over SSH has it in a part of the system from where only root can move programs, and snaps
     didn't start. Fae now asks the person's systemd to move it first. Tested with a login in a container, and with Firefox and
     the App Center in a desktop that wasn't started from one.

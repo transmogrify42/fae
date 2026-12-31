@@ -25,7 +25,7 @@ use calloop::EventLoop;
 use calloop::channel::Event;
 use calloop::ping::make_ping;
 use std::error::Error;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -49,10 +49,7 @@ struct Inner {
     cast: Cast<Shared>,
     typist: Typist,
     wish: Wish,
-    /// How large the client wants things.
-    percent: u16,
-    /// How large things should be. The client says it, and people choose it in GNOME's settings.
-    scale: f64,
+    size: Kept,
     /// What GNOME was given for that, and in which mode. It can't do everything at every size.
     given: (String, f64),
     /// What each monitor was last asked to be.
@@ -139,8 +136,7 @@ impl GnomeScreen {
                 size: options.size,
                 monitors: Vec::new(),
             },
-            percent: 0,
-            scale: 1.0,
+            size: Kept::read(record.folder.join("scale")),
             given: (String::new(), 1.0),
             asked: Vec::new(),
             made: Vec::new(),
@@ -302,7 +298,7 @@ impl Inner {
             {
                 if only.mode == self.given.0 {
                     // Someone has chosen this one.
-                    self.scale = only.scale;
+                    self.size.keep(self.size.percent, only.scale);
                 }
                 // Otherwise GNOME has made the monitor again, which it also does for another rate.
                 self.is_arranged = false;
@@ -347,7 +343,7 @@ impl Inner {
     fn arrange(&mut self) {
         if self.wish.monitors.is_empty() {
             // GNOME forgets it with each new size.
-            match again(|| self.cast.session.gnome.enlarge(self.scale)) {
+            match again(|| self.cast.session.gnome.enlarge(self.size.scale)) {
                 Ok(given) => self.given = given,
                 Err(reason) => log!("GNOME can't change how large things are: {reason}"),
             }
@@ -366,10 +362,9 @@ impl Inner {
             // Only what is new, so that what someone chose in GNOME's settings stays.
             if let Input::Resize { percent, .. } = input
                 && percent > 0
-                && percent != self.percent
+                && percent != self.size.percent
             {
-                self.percent = percent;
-                self.scale = f64::from(percent) / 100.0;
+                self.size.keep(percent, f64::from(percent) / 100.0);
             }
             self.wish = wish;
             self.is_arranged = false;
@@ -386,6 +381,40 @@ impl Inner {
                 Ok(())
             }
             _ => self.cast.handle(input),
+        }
+    }
+}
+
+/// How large things are, also after a restart: GNOME doesn't remember it for monitors like these.
+#[derive(Debug, PartialEq)]
+struct Kept {
+    file: PathBuf,
+    /// How large the client wants things.
+    percent: u16,
+    /// How large they should be. The client says it, and people choose it in GNOME's settings.
+    scale: f64,
+}
+
+impl Kept {
+    fn read(file: PathBuf) -> Self {
+        let text = std::fs::read_to_string(&file).unwrap_or_default();
+        let known = text.trim().split_once(' ');
+        let known = known
+            .and_then(|(percent, scale)| Some((percent.parse().ok()?, scale.parse::<f64>().ok()?)));
+        let (percent, scale) = known
+            .filter(|(_, scale)| (0.5..=10.0).contains(scale))
+            .unwrap_or((0, 1.0));
+        Self {
+            file,
+            percent,
+            scale,
+        }
+    }
+
+    fn keep(&mut self, percent: u16, scale: f64) {
+        (self.percent, self.scale) = (percent, scale);
+        if let Err(reason) = std::fs::write(&self.file, format!("{percent} {scale}\n")) {
+            log!("Can't remember how large things are: {reason}");
         }
     }
 }
@@ -458,5 +487,24 @@ impl Look for InFront {
 
     fn area(&self) -> Option<[i32; 4]> {
         self.area
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn how_large_things_are_is_remembered() {
+        let file = std::env::temp_dir().join(format!("fae-scale-{}", std::process::id()));
+        let mut size = Kept::read(file.clone());
+        assert_eq!((size.percent, size.scale), (0, 1.0));
+        size.keep(200, 1.5);
+        assert_eq!(Kept::read(file.clone()), size);
+        for broken in ["", "200", "200 NaN", "200 0"] {
+            std::fs::write(&file, broken).unwrap();
+            assert_eq!(Kept::read(file.clone()).scale, 1.0, "{broken}");
+        }
+        std::fs::remove_file(file).unwrap();
     }
 }
