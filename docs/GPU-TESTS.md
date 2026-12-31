@@ -65,9 +65,9 @@ watermarks, Vulkan Video and H.265 ran on December 25. Next:
     GNOME 40 doesn't start for an account that lingers but isn't signed in. That has nothing to do with the GPU.
 
     Looked at: letters, scrolled text and both videos in the app with GNOME 46, and LibreOffice before and after scrolling with the others.
-    KDE Plasma 5.27 on X11 (Ubuntu 24.04 in a container) doesn't work well on this GPU yet: its window manager crashes at the start and
-    after that again, because Xwayland has no GLX_EXT_texture_from_pixmap with NVIDIA's driver. GNOME had the same problem. The numbers
-    from that test don't count, because it was crashing meanwhile. Another desktop on the same GPU broke in that time: a build that
+    KDE Plasma 5.27 on X11 (Ubuntu 24.04 in a container): its window manager crashed at the start and after that again, because
+    Xwayland has no GLX_EXT_texture_from_pixmap with NVIDIA's driver. As a workaround, Fae now has it draw without see-through windows and
+    shadows, as in Xfce, and it doesn't crash any more. Its speed hasn't been measured since. Another desktop on the same GPU broke in that time: a build that
     was a day older, in which GNOME couldn't open the GPU at its start. Containers with systemd announce all devices of the computer
     again, GNOME then tried to add the GPU, and couldn't draw any more. That is what the log says; it couldn't be repeated in a
     container. A newer build opens the GPU at its start, and went on after the same announcement. `scripts/compare/run.sh` turns the

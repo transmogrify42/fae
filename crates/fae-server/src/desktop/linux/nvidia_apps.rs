@@ -27,6 +27,9 @@ const XFWM4_SETTINGS: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 </channel>
 "#;
 
+/// How KDE's window manager draws see-through windows. `N` is for not at all.
+const KWIN_DRAWS: &str = "KWIN_COMPOSE";
+
 /// The hidden command of `fae` that calls [`check_windows`].
 pub const CHECK: &str = "check-windows";
 
@@ -65,6 +68,11 @@ const BROWSERS: [&str; 10] = [
 pub fn prepare(command: &mut Command, folder: &Path, render_node: &Path) -> Result<()> {
     let folder = new_folder(folder)?;
     preload(command, &folder.join("pixmaps.so"), fae_xwayland::PIXMAPS)?;
+
+    // KDE's window manager would use the same GLX feature as Xfce's for see-through windows, and crash.
+    if std::env::var_os(KWIN_DRAWS).is_none() {
+        command.env(KWIN_DRAWS, "N");
+    }
 
     let settings = folder.join("settings");
     let xfce = settings.join("xfce4/xfconf/xfce-perchannel-xml");
