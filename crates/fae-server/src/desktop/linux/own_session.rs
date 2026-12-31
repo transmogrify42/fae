@@ -46,7 +46,7 @@ impl OwnSession {
     ) -> Result<(Self, Controllers)> {
         need("dbus-daemon", "dbus-daemon")?;
         let folder = RunFolder::create(&record.folder)?;
-        let address = format!("unix:path={}", folder.path().join("bus").display());
+        let mut address = format!("unix:path={}", folder.path().join("bus").display());
         let mut like = Command::new("dbus-daemon");
         like.args(["--session", "--nofork", "--nopidfile", "--address"])
             .arg(&address)
@@ -80,9 +80,15 @@ impl OwnSession {
             Ok::<_, Box<dyn Error>>(bus)
         };
         let with_systemd = systemd.and_then(|systemd| {
-            let started = own_systemd::start(systemd, &like, folder.path()).and_then(wait);
+            let started = own_systemd::bus_name().and_then(|name| {
+                let bus = own_systemd::start(systemd, &like, folder.path(), &name)?;
+                Ok((wait(bus)?, name))
+            });
             let failed = |reason| log!("Programs that need systemd may not start: {reason}");
-            started.map_err(failed).ok()
+            let (bus, name) = started.map_err(failed).ok()?;
+            address = format!("unix:abstract={name}");
+            like.env("DBUS_SESSION_BUS_ADDRESS", &address);
+            Some(bus)
         });
         let has_systemd = with_systemd.is_some();
         let bus = match with_systemd {
