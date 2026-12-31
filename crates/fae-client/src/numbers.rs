@@ -173,7 +173,6 @@ const KEPT: usize = 60;
 const ROW: f32 = 20.0;
 const GRAPH: Vec2 = vec2(52.0, 15.0);
 const GAP: f32 = 7.0;
-const NAMES: f32 = 64.0;
 const ITEM: f32 = 22.0;
 const MENU: f32 = 186.0;
 
@@ -201,7 +200,12 @@ impl Numbers {
         }
         let look = Look::of(context);
         let has_names = rows.len() > 1 || rows != [Frames];
-        let names = if has_names { NAMES + GAP } else { 0.0 };
+        let names = if has_names {
+            let widths = rows.iter().map(|metric| name_width(context, *metric));
+            widths.fold(0.0, f32::max).ceil() + GAP
+        } else {
+            0.0
+        };
         let values = if rows.contains(&Data) { 66.0 } else { 42.0 };
         let around = vec2(9.0, 4.0);
         let width = names + GRAPH.x + GAP + values;
@@ -258,9 +262,8 @@ impl Numbers {
         let small = FontId::proportional(11.5);
         if names > 0.0 {
             let place = pos2(row.left(), middle);
-            let font = FontId::proportional(12.0);
             let name = metric.short_name();
-            painter.text(place, Align2::LEFT_CENTER, name, font, look.dim);
+            painter.text(place, Align2::LEFT_CENTER, name, name_font(), look.dim);
         }
         let start = pos2(row.left() + names, middle - GRAPH.y / 2.0);
         self.graph(painter, Rect::from_min_size(start, GRAPH), metric, look);
@@ -294,6 +297,9 @@ impl Numbers {
                 Some(pos2(across(index), down))
             })
             .collect();
+        // Shows how far it goes until there is a minute to draw.
+        let ground = [area.left_bottom(), area.right_bottom()].map(|end| end - vec2(0.0, 1.0));
+        painter.line_segment(ground, Stroke::new(1.0, look.fill));
         let mut below = Mesh::default();
         for point in &points {
             for (pos, strength) in [(*point, 0.34), (pos2(point.x, area.bottom()), 0.0)] {
@@ -416,6 +422,18 @@ impl Numbers {
         let font = FontId::proportional(11.5);
         painter.text(place, Align2::RIGHT_CENTER, value, font, look.dim);
     }
+}
+
+fn name_font() -> FontId {
+    FontId::proportional(12.0)
+}
+
+fn name_width(context: &Context, metric: Metric) -> f32 {
+    let name = metric.short_name().to_owned();
+    let text = |fonts: &mut egui::epaint::text::FontsView<'_>| {
+        fonts.layout_no_wrap(name, name_font(), Color32::WHITE)
+    };
+    context.fonts_mut(text).size().x
 }
 
 /// The colors on glass.

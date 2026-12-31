@@ -557,7 +557,7 @@ impl Settings {
         let about = "Colored text and fine lines look softer";
         switch(ui, "Use less data", about, &mut choices.less_data);
         let about = "In a corner. A click on it shows more.";
-        switch(ui, "Show frame rate", about, &mut choices.shows_numbers);
+        switch(ui, "Show performance", about, &mut choices.shows_numbers);
         ui.add_space(8.0);
         self.quality(ui, Colors::of(ui.ctx()));
     }

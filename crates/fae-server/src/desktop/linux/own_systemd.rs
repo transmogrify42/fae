@@ -7,8 +7,9 @@ use std::error::Error;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 use zbus::blocking::{Connection, Proxy};
-use zbus::zvariant::OwnedObjectPath;
+use zbus::zvariant::{OwnedObjectPath, Value};
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
@@ -38,6 +39,9 @@ pub fn find() -> Option<(&'static str, PathBuf)> {
 /// Starts it with the message bus, which gets the address `bus` in `run`. It has the variables of
 /// `like`.
 pub fn start((program, persons): (&str, PathBuf), like: &Command, run: &Path) -> Result<Program> {
+    if let Err(reason) = leave_login() {
+        log!("Snaps may not start: {reason}");
+    }
     write_units(&run.join("systemd/user"), &persons)?;
     let mut command = Command::new("systemd-run");
     command.args(["--user", "--scope", "--quiet", "--collect"]);
@@ -62,6 +66,38 @@ pub fn start((program, persons): (&str, PathBuf), like: &Command, run: &Path) ->
     command.stdin(Stdio::null()).stdout(super::to_errors());
     end_with_fae(&mut command);
     Ok(Program::start(&mut command)?)
+}
+
+/// Someone who starts Fae over SSH or in a text console has it in the part of the system that belongs to
+/// their login. Only root may take programs out of there, so this systemd couldn't start snaps. The
+/// person's own can ask for that, and what Fae starts from now on is in the new place too.
+fn leave_login() -> Result<()> {
+    if !is_in_login(&std::fs::read_to_string(OWN_PLACE)?) {
+        return Ok(());
+    }
+    let number = std::process::id();
+    let unit = format!("fae-desktop-{number}.scope");
+    let properties = [("PIDs", Value::from(vec![number]))];
+    let others: [(&str, Vec<(&str, Value)>); 0] = [];
+    let bus = Connection::session()?;
+    let manager = Proxy::new(&bus, NAME, PLACE, MANAGER)?;
+    let how = (unit, "fail", &properties[..], &others[..]);
+    manager.call::<_, _, OwnedObjectPath>("StartTransientUnit", &how)?;
+    let until = Instant::now() + Duration::from_secs(2);
+    while is_in_login(&std::fs::read_to_string(OWN_PLACE)?) {
+        if Instant::now() > until {
+            return Err("systemd didn't move Fae out of the login".into());
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    Ok(())
+}
+
+const OWN_PLACE: &str = "/proc/self/cgroup";
+
+/// What systemd runs for a person is below `user@`, and they may move it around there.
+fn is_in_login(place: &str) -> bool {
+    place.contains("/session-") && !place.contains("/user@")
 }
 
 fn write_units(folder: &Path, persons: &Path) -> Result<()> {
@@ -99,6 +135,16 @@ pub fn show(bus: &Connection, variables: impl Iterator<Item = String>) -> zbus::
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_login_is_left() {
+        let user = "0::/user.slice/user-7.slice";
+        assert!(is_in_login(&format!("{user}/session-804.scope\n")));
+        assert!(!is_in_login(&format!(
+            "{user}/user@7.service/app.slice/a.scope\n"
+        )));
+        assert!(!is_in_login("0::/system.slice/fae.service\n"));
+    }
 
     #[test]
     fn it_only_starts_what_belongs_to_the_desktop() {
