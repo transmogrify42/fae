@@ -1,10 +1,10 @@
 //! Pictures and sound over a network that loses some of it, with real connections.
 
+use fae_network::carrying;
 use fae_network::lanes::{self, Heard, Packets};
 use fae_network::{connect, fingerprint};
 use fae_protocol::link::Place;
 use fae_protocol::{ALPN, Format, Picture, ToClient, ToServer, receive, send};
-use quinn::congestion::BbrConfig;
 use quinn::crypto::rustls::QuicServerConfig;
 use quinn::{Endpoint, ServerConfig, TransportConfig};
 use rustls::pki_types::PrivateKeyDer;
@@ -89,7 +89,7 @@ async fn pass(one_in: u64) {
     let mut config = ServerConfig::with_crypto(Arc::new(tls));
     let mut transport = TransportConfig::default();
     // Like the real one. The others hardly send anything with this much loss.
-    transport.congestion_controller_factory(Arc::new(BbrConfig::default()));
+    transport.congestion_controller_factory(Arc::new(carrying::Factory));
     config.transport_config(Arc::new(transport));
     let server = Endpoint::server(config, "127.0.0.1:0".parse().unwrap()).unwrap();
     let address = bad_network(server.local_addr().unwrap(), one_in).await;

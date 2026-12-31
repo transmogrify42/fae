@@ -235,10 +235,18 @@ impl DataEncoder for X264 {
     }
 }
 
+/// After this long, what scrolls has moved too far to be found in the picture before.
+const TOO_LONG_AGO: Duration = Duration::from_millis(50);
+/// Otherwise text that scrolls fast takes this many times less than new text.
+const FOUND: usize = 8;
+
 /// AV1, which needs far less data for text, but more of the CPU. It has all of the color.
 pub struct Av1 {
     picture: Converted,
     encoder: fae_aom::Encoder,
+    /// Which blocks have changed since it got a picture, and when that was.
+    changed: Vec<bool>,
+    shown: Instant,
 }
 
 impl Av1 {
@@ -253,7 +261,13 @@ impl Av1 {
             // It divides the picture into this many parts.
             threads: threads.min(4) as u16,
         })?;
-        Ok((pixels, Self { picture, encoder }))
+        let encoder = Self {
+            changed: vec![false; picture.changed.len()],
+            picture,
+            encoder,
+            shown: Instant::now(),
+        };
+        Ok((pixels, encoder))
     }
 
     fn planes(picture: &Converted) -> [&[u8]; 3] {
@@ -263,7 +277,11 @@ impl Av1 {
 
 impl DataEncoder for Av1 {
     fn load(&mut self, pixels: &mut Pixels) -> Result<(), String> {
-        self.picture.load(pixels.in_memory_mut()?)
+        self.picture.load(pixels.in_memory_mut()?)?;
+        for (changed, now) in self.changed.iter_mut().zip(&self.picture.changed) {
+            *changed |= now;
+        }
+        Ok(())
     }
 
     fn changed(&self) -> &[bool] {
@@ -275,8 +293,18 @@ impl DataEncoder for Av1 {
     }
 
     fn show(&mut self, whole: bool, largest: usize) -> Result<&[u8], String> {
+        // While something moves, libaom finds most of it in the last picture, unless that is too long ago.
+        let found = if self.shown.elapsed() > TOO_LONG_AGO {
+            1
+        } else {
+            FOUND
+        };
+        let changed = self.changed.iter().filter(|changed| **changed).count();
+        let new_blocks = (!whole).then_some(changed / found);
+        self.changed.fill(false);
+        self.shown = Instant::now();
         self.encoder
-            .show(Self::planes(&self.picture), whole, largest)
+            .show(Self::planes(&self.picture), whole, largest, new_blocks)
     }
 
     /// Its quantizers go up to 63, but the good ones mean much the same as in H.264.

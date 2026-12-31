@@ -2076,9 +2076,9 @@ The native clients and the browser get their own screens:
     to 580 KB without loss, which is more than 200 Mbit/s.
 - Done: AV1 with libaom for people with a slow connection (`fae-aom`). libaom is C, but nothing in Rust comes near.
   - Someone gets it if their client can decode it and their connection carries less than 10 Mbit/s, if they allow less than that, or if they
-    use less data. It ends at 15 Mbit/s. Everyone else keeps H.264, and so do recordings.
+    use less data. That is decided when they or someone else connects. Everyone else keeps H.264, and so do recordings.
   - It has the full color in one video, sharpens still parts like H.264, and ends with the original pixels.
-  - The server needs four processors for it. If a picture takes more than 50 ms on average, everyone gets H.264 for five minutes.
+  - The server needs four processors for it. If a picture takes more than 50 ms on average, nobody else gets it for five minutes.
   - The native client decodes it with `rusty_av1d`, browsers with WebCodecs if they can do 4:4:4.
   - Fae also finds out sooner that a connection is slow, from the first two large pictures. A connection isn't taken for a better one
     anymore while next to nothing is sent.
@@ -2781,6 +2781,35 @@ Results so far:
   the settings that each project recommends for computers without a GPU.
 - [ ] After that, the same tests with Sunshine on a GPU, with its key delay, its fork Apollo
   and RustDesk.
+- [ ] Poor connections: pictures never stand still, text stays readable while it moves, and a good connection looks exactly as
+  before. Two things can give way, the quality of each picture and how many there are, and they are decided together. 60 pictures
+  that nobody can read are worse than 30 that are clear.
+  - [x] How much may be on its way (`fae-network/src/carrying.rs`). The BBR of `quinn` keeps the shortest round trip for good. When
+    the way got longer in a session, only 6 to 18 kB were on it at a time.
+  - [x] The format is chosen when someone connects, after a short check of their connection with the first pictures, and it is
+    H.264 if in doubt. It stays, and is looked at again only when someone else joins or when the person changes a setting for it.
+    If AV1 takes too long, there are fewer pictures, and nobody is moved to H.264.
+  - [ ] The estimate of the speed: a delay that varies is no slow connection, a long wait never becomes the usual one, it
+    recovers within 1 to 2 seconds, and it goes below 1 Mbit/s.
+    - Done, and measured in single runs of the comparison's page of text in Chrome, scrolled about three screens a second, on 31
+      December: 49 to 60 pictures per second with 40 ms, 1% loss, uneven delay and a drop to 5 Mbit/s, with one run of 38, and 30 with
+      AV1 at 5 Mbit/s. The good connection still has 60, with as much data as before.
+    - Left: 1 Mbit/s and less still stands still for up to seconds, with 0 to 4 pictures. AV1 needs about 1.3 Mbit/s for this
+      movement even at its lowest quality, so few pictures are all that fits, but the gaps can be shorter. How fast it recovers isn't
+      measured yet.
+  - Learned: fewer pictures don't always save data. AV1 finds text that has moved a little, and needs 1 to 5 kB for it. After a gap it
+    has moved too far, and a picture takes 30 kB. At the same 5 Mbit/s, AV1's text can be read while it scrolls. H.264's could in some
+    runs only.
+  - [ ] Quality and pictures per second together. Nothing is searched while it runs. A small table, made beforehand from
+    recordings of text and film, says how many pictures there should be: 60, 30, 20 or 15. It is looked up with what the connection
+    carries, divided by how hard the content is, which the encoder's own sizes and qualities show. It goes down at once, and up only
+    when there is clearly room. On a good connection it isn't used at all. Typing and small changes never wait for it.
+    - First: charts of quality against data for each number of pictures, with samples, to see where text stops being readable.
+    - One person with a poor connection doesn't lower it for others. Sound, files and the clipboard need room as well. That little was
+      sent doesn't mean that little can be. What each picture costs in time is measured before this goes in.
+  - [ ] A setting "Video format" beside "Use less data": Automatic, H.264 or AV1, for each person and connection. It decides only the
+    format. Choices that aren't possible are gray and say why, and an administrator can turn AV1 off.
+  - [ ] The comparison measures how readable scrolling text is, and connects over links that are slow from the start.
 - [ ] Later: H.265, which needs less data than H.264, on GPUs that have it and in viewers that can
   decode it. Look at what its patents mean for Fae first.
 - [ ] Errors on the page of browsers have a better place and plainer words than the line for
