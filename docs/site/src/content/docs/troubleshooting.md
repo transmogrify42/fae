@@ -143,12 +143,14 @@ DISPLAY=:32 xterm
 
 For this, `xauth` has to be installed on the server.
 
-If VS Code or another program closes at once, there may be no file watchers left. Linux gives each person 128, and one GNOME desktop takes about 40. Fae's packages raise this limit. If you run Fae without them, an administrator can do it:
+If VS Code or another program closes at once, there may be no file watchers left. Linux gives each person 128 for all their programs, and one GNOME desktop takes about 40. Stop a virtual desktop that you don't need, and start the program again:
 
 ```sh
-echo fs.inotify.max_user_instances=1024 | sudo tee /etc/sysctl.d/10-fae.conf
-sudo sysctl -p /etc/sysctl.d/10-fae.conf
+fae list
+fae stop :32
 ```
+
+Fae doesn't need root for this. If you want many desktops at once, an administrator can raise the limit `fs.inotify.max_user_instances`. Fae's packages set it to 1024.
 
 ## Your profile picture is missing
 
