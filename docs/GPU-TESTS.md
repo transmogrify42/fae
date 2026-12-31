@@ -206,14 +206,14 @@ Every line also has the data, the CPU and memory of server and viewer, and the G
 One run says little, because everything it repeats happens in one session. `rounds.sh` starts every product anew for each round, in
 random order, and `stats.py` shows the mean, its 95% interval and the ratio to Selkies in the same rounds:
 
-    scripts/compare/rounds.sh 8 gpu "app fae selkies kasm-plain tiger-plain" "video scroll letter" good
-    scripts/compare/stats.py
+    scripts/compare/rounds.sh 8 gpu "app fae selkies-plain kasm-plain tiger-plain" "video scroll letter" good
+    scripts/compare/stats.py ~/fae-tests/compare.txt selkies-plain
 
 - A round is one sample. If rounds differ by 10%, as they did without a GPU, a real difference of 20% is found in 87 of 100 cases with
   six rounds, and in 97 with eight. If they differ by 5%, that holds for a difference of about 10%. So run eight.
-- KasmVNC and TigerVNC go without VirtualGL (`kasm-plain`, `tiger-plain`). With it, GNOME crashed when LibreOffice opened, and their keys
-  were slower. Selkies goes with it, because its desktop was black without. It still breaks in some sessions, which are repeated
-  and counted in `compare.txt` as "broken session".
+- Selkies, KasmVNC and TigerVNC go without VirtualGL (`selkies-plain`, `kasm-plain`, `tiger-plain`). Selkies uses the GPU by itself. With
+  VirtualGL, GNOME crashed in the other two when LibreOffice opened, and their keys were slower. The desktop of Selkies turns black in some
+  sessions, with and without it. They are repeated, and counted in `compare.txt` as "broken session".
 - Don't stop early because the numbers look good, and don't add rounds until they do.
 - Three rounds do for the steps of `bandwidth` and `delay`. They show the shape of a curve, but no difference at a single step.
 - Which values count was decided before measuring: the ones in `stats.py`. Of 20 comparisons, about one looks real by chance, so only
