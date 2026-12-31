@@ -2404,7 +2404,13 @@ Results so far:
     The client says how large, and Fae takes the nearest that GNOME can do. GNOME forgets it with each new size, also what someone chose
     in its settings, so Fae gives it back. Tested with 140 new sizes in two desktops, a scale chosen by hand, and two monitors. Not tested
     on a Mac, and on several monitors GNOME still forgets it.
-  - Not tested: other distributions with systemd, a store that is locked, which asks for its password in the session where it runs, and
+  - If the store is locked, the question for its password appears in the desktop where a program needs it, and
+    not in the session where the store runs. Tested with a store and a second session made up for it: the right and a
+    wrong password, Escape, and a program that ends while it asks. The other session gets its own questions as before.
+  - Someone who starts Fae over SSH has it in a part of the system from where only root can move programs, and snaps
+    didn't start. Fae now asks the person's systemd to move it first. Tested with a login in a container, and with Firefox and
+    the App Center in a desktop that wasn't started from one.
+  - Not tested: other distributions with systemd, two desktops that ask for the password at once, and
     logging out there while a desktop goes on. KDE has no systemd of its own yet, so snaps don't start in it on Wayland.
   - Tested in a container with Ubuntu 26.04, as an ordinary user, without a GPU:
     - Both: starting, stopping, logging out, two desktops at once, an account with a very long home folder, and killing Fae, which

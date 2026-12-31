@@ -58,6 +58,9 @@ impl OwnSession {
         wanted.describe(&mut like);
         super::forget_place(&mut like);
         like.env_remove("DISPLAY").env_remove("XAUTHORITY");
+        // These lead to the bus of whoever started Fae.
+        like.env_remove("DBUS_STARTER_ADDRESS")
+            .env_remove("DBUS_STARTER_BUS_TYPE");
         // Programs keep their sockets there.
         let own = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
         if !own.is_some_and(|own| own.is_dir()) {
