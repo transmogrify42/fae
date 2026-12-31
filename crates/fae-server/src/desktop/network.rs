@@ -2,9 +2,9 @@
 
 use super::certificates::{Certificates, provider};
 use super::web_transport::HTTP3;
+use fae_network::carrying;
 use fae_protocol::ALPN;
 use fae_protocol::web::HTTP;
-use quinn::congestion::BbrConfig;
 use quinn::crypto::rustls::QuicServerConfig;
 use quinn::{Endpoint, EndpointConfig, ServerConfig, TokioRuntime, VarInt};
 use rustls::server::NoClientAuth;
@@ -99,7 +99,7 @@ pub fn quic(
     transport
         // It measures how much the network carries. The usual ones slow down whenever
         // something is lost, which is most of the time on some wireless networks.
-        .congestion_controller_factory(Arc::new(BbrConfig::default()))
+        .congestion_controller_factory(Arc::new(carrying::Factory))
         // Sound goes ahead of pictures, but not of what is in here already.
         .datagram_send_buffer_size(PACKETS)
         .max_concurrent_bidi_streams(VarInt::from_u32(2))

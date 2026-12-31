@@ -11,6 +11,8 @@ repository.workspace = true
 aws-lc-rs.workspace = true
 fae-protocol.workspace = true
 quinn.workspace = true
+# Only for one type that `quinn` needs for congestion control but leaves out.
+quinn-proto = { version = "0.11", default-features = false }
 rustls.workspace = true
 tokio = { workspace = true, features = ["io-util", "net", "time"] }
 tokio-rustls.workspace = true
