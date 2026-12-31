@@ -2783,6 +2783,8 @@ Results so far:
   decode it. Look at what its patents mean for Fae first.
 - [ ] Errors on the page of browsers have a better place and plainer words than the line for
   "Connecting…". Needs a picture first.
+- [ ] Recordings can be exported as MP4, a whole one or the part that someone chooses, with its sound, in the app and in browsers. The
+  file isn't encrypted, and the person hears that before. It follows the policies for taking files out of the desktop.
 - [ ] Audits of the features and the ease of use of these, compared with Fae.
 
 ## Open questions
