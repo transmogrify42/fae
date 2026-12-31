@@ -4,7 +4,7 @@ use super::Size;
 use super::encoders::{Connection, Encoder, Pixels, Video};
 use super::mark::{Mark, Watermark};
 use super::noting::{APART, Still};
-use super::rate::Budget;
+use super::rate::{Budget, PLENTY};
 use super::system::{Gpu, Source};
 use super::timing::Timing;
 use super::viewers::{Group, Viewers};
@@ -21,6 +21,10 @@ const STILL: Duration = Duration::from_millis(150);
 
 /// The quality it then has, from 0 (best) to 51.
 const SHARP: u8 = 12;
+
+/// A picture of something that moves gets as much data as if there were so many per second. Then there is
+/// room for more than that.
+const FEWEST: usize = 30;
 
 struct Frame {
     size: Size,
@@ -118,8 +122,11 @@ impl Encoding {
             mark: None,
             encoder: None,
             is_new: true,
+            is_shown: false,
+            shown: None,
             // Nothing to sharpen until there is a picture.
             sharp_rows: 0,
+            strip: 0,
             rows: 0,
             is_finished: true,
             is_read: true,
@@ -223,8 +230,14 @@ struct Work {
     encoder: Option<Encoder>,
     /// Nobody has a picture from this encoder yet, so its first one is whole.
     is_new: bool,
+    /// Somebody has got the last picture.
+    is_shown: bool,
+    /// When something new was encoded.
+    shown: Option<Instant>,
     /// How many of the encoder's rows are as sharp as they should be.
     sharp_rows: u32,
+    /// The height of the last strip, in blocks. Zero before the first one.
+    strip: u32,
     /// How many there are.
     rows: u32,
     /// Nothing about the picture can be improved until the next one.
@@ -353,13 +366,20 @@ impl Work {
         let before = (self.is_finished, self.sharp_rows, self.bytes_per_row);
         // Even if nobody gets it now, someone may soon.
         self.is_finished = false;
-        self.sharp_rows = 0;
+        self.is_shown = false;
+        (self.sharp_rows, self.strip) = (0, 0);
         self.bytes_per_row = usize::from(self.size.width) / 2;
         let Some(next) = self.viewers.choose(self.group, self.mark.as_ref()) else {
             return;
         };
         let now = Instant::now();
-        let largest = self.budget.next(next.kilobits_per_second, now);
+        let rate = next.kilobits_per_second;
+        let mut largest = self.budget.next(rate, now);
+        // While something moves on a slow connection, a few large pictures would hold up those after them.
+        if rate < PLENTY && self.shown.is_some_and(|shown| now - shown < STILL) {
+            largest = largest.min(rate as usize * 125 / FEWEST);
+        }
+        self.shown = Some(now);
         match (self.encoder.as_mut()).map(|encoder| encoder.suit(next.kilobits_per_second)) {
             Some(Ok(is_new)) => self.is_new |= is_new,
             Some(Err(reason)) => return self.give_up(&reason),
@@ -369,6 +389,7 @@ impl Work {
         self.send(whole, |encoder| {
             encoder.show(whole, largest, next.only_data, now).map(Some)
         });
+        self.is_shown = true;
         let Some(encoder) = &self.encoder else {
             return;
         };
@@ -384,10 +405,14 @@ impl Work {
         let Some(next) = self.viewers.choose(self.group, self.mark.as_ref()) else {
             return;
         };
-        if next.whole || self.is_new {
+        // What nobody has seen yet comes in a quality that suits the connection first.
+        if next.whole || self.is_new || !self.is_shown {
             return self.show();
         }
         let now = Instant::now();
+        if self.budget.is_spent(next.kilobits_per_second, now) {
+            return;
+        }
         if self.sharp_rows >= self.rows {
             let largest = self.budget.next(next.for_still, now);
             let finished = self.send(false, |encoder| encoder.finish(largest));
@@ -398,7 +423,12 @@ impl Work {
         // The next strip may be harder to encode than the last one, which can have been
         // empty or sharp already.
         let bytes_per_row = self.bytes_per_row.max(usize::from(self.size.width) / 16);
-        let blocks = (largest / bytes_per_row / 16).clamp(1, 1024) as u32;
+        let mut blocks = (largest / bytes_per_row / 16).clamp(1, 1024) as u32;
+        // Text can follow after empty rows, which take next to nothing.
+        if self.strip > 0 {
+            blocks = blocks.min(self.strip * 2);
+        }
+        self.strip = blocks;
         let top = self.sharp_rows;
         let bottom = (top + blocks * 16).min(self.rows);
         let improved = self.send(false, |encoder| {

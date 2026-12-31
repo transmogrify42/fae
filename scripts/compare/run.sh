@@ -9,6 +9,7 @@
 # SIZE=3840x2160 is 4K, and its results say "gpu4k". RATE=120 is the film at 120 frames per second. KasmVNC goes up to 60.
 # The link "good" has no limits. "bad" goes wrong every few seconds, see link.sh, and lasts a minute for each test. "bandwidth"
 # goes from 250 kbit/s to 100 Mbit/s with a round trip of 40 ms, and "delay" from 5 to 400 ms with 20 Mbit/s.
+# With JOIN=1, each link is already there when the viewer connects, in a session of its own, and its results say "join-LINK".
 # "app" is Fae's app, and "fae" is Fae in Chrome. "selkies-plain", "kasm-plain" and "tiger-plain" go
 # without VirtualGL on a GPU. Selkies uses the GPU without it, and GNOME can crash with it. docs/GPU-TESTS.md says what has to be there
 # first. SELKIES has more options for Selkies, and KASM for KasmVNC. The results are in ~/fae-tests/compare.txt, with a picture of each test beside it.
@@ -75,6 +76,7 @@ one() { # PRODUCT WHAT LINK...: in one session
     b env SELKIES="$options" KASM="$KASM" PLAIN=$plain SIZE=$SIZE RATE=$RATE timeout 60 bash /usr/local/bin/desk.sh start ${base/app/fae} $mode >$T/desk.log 2>&1
     say "# $p, $work: $(grep -a "OpenGL renderer" $T/desk.log || echo "no OpenGL")"
     url=$(b cat /home/ubuntu/$([ $p = app ] && echo link-app || echo link) 2>/dev/null | sed "s,//[^:/]*:,//$address:,")
+    [ "$JOIN" ] && [ $1 != good ] && { root link.sh check || return; root link.sh $1; }
     CRF=$crf bash view.sh $base $address "$url" 9>&- # The test screen lives on, and must not keep the lock.
     for link in "$@"; do
         times=3 seconds=5 keys=60; [ $what = video ] && times=5; [ $count ] && times=1
@@ -93,7 +95,7 @@ one() { # PRODUCT WHAT LINK...: in one session
             fi
             played=1
             [ $count ] && [ $what != menu ] && { v xdotool mousemove $((wide / 2 - 150)) $((high / 2 + 350)); sleep .3; [ $what = move ] || v xdotool click 1; sleep 1; }
-            if [ $link != good ]; then
+            if [ $link != good ] && [ -z "$JOIN" ]; then
                 root link.sh check || return
                 if [ $link = bad ] || [ $link = stairs ]; then docker exec -d -u root $name bash /usr/local/bin/link.sh $link; else root link.sh $link; sleep 6; fi
             fi
@@ -104,15 +106,18 @@ one() { # PRODUCT WHAT LINK...: in one session
             python3 use.py $seconds $id >$T/use &
             if [ $count ]; then m=$(v timeout 400 $T/probe $count $keys | sed -E 's/slow key [0-9]+: [0-9]+ ms, //g'); else m=$(v $T/probe $what $seconds); fi
             wait $!
+            # What moving text looks like. After that, everyone sharpens it.
+            shown=$link; [ "$JOIN" ] && [ $link != good ] && shown=join-$link
+            [ -z "$wheel" ] || v import -window root $T/compare-$kind-$shown-$p-$work-moving.png
             # The loop, and what it runs just now.
             [ -z "$wheel" ] || { pkill -u $(id -u) -f '^(bash wheel.sh|xdotool )'; wait $wheel; } 2>/dev/null
             data=$(echo "$sent $(bytes) $since $(date +%s.%N)" | awk '{ printf "%.2f Mbit/s", ($2 - $1) * 8 / 1e6 / ($4 - $3) }')
             [ $link = bad ] && [ -z "$count" ] && m=$(python3 recovery.py <<<"$m")
-            say "$kind|$link|$p|$work|$m|$data|$(cat $T/use)"
-            v import -window root -resize 960x -quality 60 $T/compare-$kind-$link-$p-$work.jpg
+            say "$kind|$shown|$p|$work|$m|$data|$(cat $T/use)"
+            v import -window root -resize 960x -quality 60 $T/compare-$kind-$shown-$p-$work.jpg
             [ $what = video ] && [ $k = 1 ] && [ $wide = 1920 ] && [ $link != bad ] && [ $link != stairs ] && {
                 v $T/probe pictures 6 >$T/pics
-                say "$kind|$link|$p|quality|$(cd $T && python3 quality.py pics)"
+                say "$kind|$shown|$p|quality|$(cd $T && python3 quality.py pics)"
                 rm -f $T/pics
             }
             [ $link = good ] || root link.sh good
@@ -130,6 +135,7 @@ for p in $2; do
     for what in $3; do
         broken=0
         [[ $links = *" good "* ]] && one $p $what good
-        [ -n "${others// /}" ] && one $p $what $others
+        if [ "$JOIN" ]; then for link in $others; do one $p $what $link; done
+        elif [ -n "${others// /}" ]; then one $p $what $others; fi
     done
 done

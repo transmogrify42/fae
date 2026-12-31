@@ -27,6 +27,16 @@ const SPEED: c_int = 10;
 /// More than any frame needs, in kilobits per second.
 const NO_LIMIT: usize = 2_000_000;
 
+/// What a new block of text takes with these quantizers, in bytes. Measured with whole pages.
+const NEW_BLOCK: [(c_uint, usize); 5] = [(GOOD, 90), (36, 49), (48, 30), (56, 24), (WORST, 15)];
+
+/// The best quantizer with which so many new blocks fit.
+fn best_for(new_blocks: usize, largest: usize) -> c_uint {
+    let mut all = NEW_BLOCK.into_iter();
+    all.find(|(_, bytes)| new_blocks * bytes <= largest)
+        .map_or(WORST, |(quantizer, _)| quantizer)
+}
+
 /// libaom's numbers for the kinds of color.
 const BT709: c_int = 1;
 const FULL_COLOR: c_uint = 1;
@@ -134,14 +144,19 @@ impl Encoder {
     /// Encodes the picture as well as that is possible with about this many bytes. The planes are
     /// Y, U and V in BT.709 color with limited range, with a value for each pixel and no gaps. A
     /// `whole` frame can be decoded without those before it.
+    ///
+    /// libaom learns from each frame how large the next one gets, so it is far off if everything is new.
+    /// Then `new_blocks` says how many blocks of 16 pixels are.
     pub fn show(
         &mut self,
         planes: [&[u8]; 3],
         whole: bool,
         largest: usize,
+        new_blocks: Option<usize>,
     ) -> Result<&[u8], String> {
         self.active.fill(1);
-        self.encode(planes, whole, largest, GOOD..WORST)
+        let best = new_blocks.map_or(GOOD, |blocks| best_for(blocks, largest));
+        self.encode(planes, whole, largest, best..WORST)
     }
 
     /// Improves only these rows of the last picture. Blocks of 16 rows belong together. The
@@ -304,7 +319,7 @@ mod tests {
         for number in 0..12 {
             let new = picture(number);
             let largest = if number < 6 { 100_000 } else { 3_000 };
-            let data = encoder.show([&new; 3], number == 0, largest).unwrap();
+            let data = encoder.show([&new; 3], number == 0, largest, None).unwrap();
             if number > 0 {
                 *if number < 6 { &mut large } else { &mut small } += data.len();
             }
@@ -315,11 +330,27 @@ mod tests {
     }
 
     #[test]
+    fn something_new_is_small_from_the_start() {
+        let sizes = [None, Some(WIDTH * HEIGHT / 256)].map(|new_blocks| {
+            let mut encoder = encoder();
+            let blank = vec![235; WIDTH * HEIGHT];
+            encoder.show([&blank; 3], true, 100_000, None).unwrap();
+            for _ in 0..3 {
+                encoder.show([&blank; 3], false, 3_000, None).unwrap();
+            }
+            let new = picture(1);
+            let data = encoder.show([&new; 3], false, 3_000, new_blocks);
+            data.unwrap().len()
+        });
+        assert!(sizes[1] * 2 < sizes[0], "{sizes:?}");
+    }
+
+    #[test]
     fn only_the_chosen_rows_improve() {
         let mut encoder = encoder();
         let mut decoder = decoder();
         let new = picture(0);
-        let data = encoder.show([&new; 3], true, 1_000).unwrap();
+        let data = encoder.show([&new; 3], true, 1_000, None).unwrap();
         let before = error(&mut decoder, data, &new, 0..HEIGHT);
         let data = encoder.improve([&new; 3], 0..64, 4).unwrap().to_vec();
         let above = error(&mut decoder, &data, &new, 0..60);
