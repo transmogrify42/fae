@@ -133,7 +133,7 @@ In a browser, click into the virtual desktop. Browsers don't play sound before t
 
 If only one program is silent, it may not support PulseAudio, which virtual desktops use for sound. For programs that use ALSA, install the PulseAudio plugin for ALSA on the server.
 
-## Apps started over SSH need a display number
+## Opening an app from a terminal outside the desktop
 
 Put the number of your virtual desktop before the command:
 
