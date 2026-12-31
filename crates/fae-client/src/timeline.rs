@@ -170,7 +170,7 @@ pub struct Can {
     /// There is an agent to ask.
     pub ask: bool,
     /// As a video.
-    pub save: bool,
+    pub export: bool,
 }
 
 /// What someone wants.
@@ -180,7 +180,7 @@ pub enum Wish {
     Peek(u32),
     Ask,
     /// The part that is chosen, as a video.
-    Save,
+    Export,
 }
 
 /// The mouse button is down.
@@ -355,7 +355,7 @@ impl Timeline {
                     self.chosen = None;
                 }
                 Some(Answer::Ask) => wish = Some(Wish::Ask),
-                Some(Answer::Save) => wish = Some(Wish::Save),
+                Some(Answer::Export) => wish = Some(Wish::Export),
                 None => {}
             }
         }
@@ -550,7 +550,7 @@ fn keep_above(context: &Context, shown: &egui::Response, above: Pos2) {
 enum Answer {
     Zoom,
     Ask,
-    Save,
+    Export,
 }
 
 /// What to do with the part that someone has chosen.
@@ -585,8 +585,8 @@ fn draw_chosen(
                     if can.ask && button(ui, "Ask an agent", false, vec2(0.0, 36.0)).clicked() {
                         answer = Some(Answer::Ask);
                     }
-                    if can.save && button(ui, "Save as video", false, vec2(0.0, 36.0)).clicked() {
-                        answer = Some(Answer::Save);
+                    if can.export && button(ui, "Export video", false, vec2(0.0, 36.0)).clicked() {
+                        answer = Some(Answer::Export);
                     }
                     answer
                 })

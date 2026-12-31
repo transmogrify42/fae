@@ -543,7 +543,7 @@ fn from_recording(
     };
     let permission = Permission::ask(person, action, path, size)?;
     send(wanted, &wanted.name, &file, permission, arriving, || {
-        viewers.note_recording(person.id, "saved a recording as a video", id);
+        viewers.note_recording(person.id, "exported a recording", id);
     })
 }
 

@@ -44,7 +44,7 @@ pub enum Wish {
         to: PathBuf,
     },
     /// A part of a recording, to this place on this computer.
-    SaveVideo {
+    ExportVideo {
         film: Film,
         to: PathBuf,
     },
@@ -207,7 +207,7 @@ impl Courier {
                 Wish::Download { path, size, to } => {
                     self.add(false, false, size, to, path);
                 }
-                Wish::SaveVideo { film, to } => {
+                Wish::ExportVideo { film, to } => {
                     self.add(false, false, 0, to, film.recording.clone());
                     if let Some(job) = self.jobs.last_mut() {
                         job.film = Some(film);
@@ -1238,7 +1238,7 @@ mod tests {
             since: 1000,
             until: 2500,
         };
-        test.wish.send(Wish::SaveVideo { film, to }).unwrap();
+        test.wish.send(Wish::ExportVideo { film, to }).unwrap();
         test.wanted(|wanted| {
             let FilesWanted::GetVideo { file, since, until } = wanted else {
                 panic!("{wanted:?}");

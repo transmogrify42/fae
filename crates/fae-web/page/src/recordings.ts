@@ -402,20 +402,20 @@ class Player {
   #hiding: number | undefined;
   onClose = (): void => {};
   /** Asks before a video is made. */
-  #saving = document.querySelector<HTMLDialogElement>("#saving")!;
-  #savers = this.#window.querySelectorAll<HTMLButtonElement>("button.save");
+  #exporting = document.querySelector<HTMLDialogElement>("#exporting")!;
+  #exporters = this.#window.querySelectorAll<HTMLButtonElement>("button.export");
   #film: Film | undefined;
 
   constructor(tell: (message: ToWorker, transfer?: Transferable[]) => void) {
     this.#tell = tell;
-    dialog.setUp(this.#saving, () => {});
-    this.#saving.querySelector("form")!.addEventListener("submit", () => {
-      this.#tell({ does: "save video", ...this.#film! });
+    dialog.setUp(this.#exporting, () => {});
+    this.#exporting.querySelector("form")!.addEventListener("submit", () => {
+      this.#tell({ does: "export video", ...this.#film! });
     });
-    this.#window.querySelector("header .save")!.addEventListener("click", () => {
-      this.#now && this.#askToSave({ from: this.#now.start, to: this.#now.end }, true);
+    this.#window.querySelector("header .export")!.addEventListener("click", () => {
+      this.#now && this.#askToExport({ from: this.#now.start, to: this.#now.end }, true);
     });
-    this.#timeline.onSave = (part) => this.#askToSave(part, false);
+    this.#timeline.onExport = (part) => this.#askToExport(part, false);
     dialog.setUp(this.#window, () => {
       this.asking.clear();
       this.#tell({ does: "stop watching" });
@@ -500,23 +500,23 @@ class Player {
   }
 
   close(): void {
-    this.#saving.close();
+    this.#exporting.close();
     this.#window.close();
   }
 
-  set canSave(can: boolean) {
-    this.#savers.forEach((button) => (button.hidden = !can));
-    can || this.#saving.close();
+  set canExport(can: boolean) {
+    this.#exporters.forEach((button) => (button.hidden = !can));
+    can || this.#exporting.close();
   }
 
-  #askToSave({ from, to }: { from: number; to: number }, isAll: boolean): void {
+  #askToExport({ from, to }: { from: number; to: number }, isAll: boolean): void {
     const { id, title, started } = this.#recording!;
     const name = nameOf(title, new Date(started * 1000 + from));
     this.#film = { recording: id, name, since: Math.floor(from), until: Math.ceil(to) };
-    this.#saving.querySelector(".about")!.textContent = isAll
+    this.#exporting.querySelector(".about")!.textContent = isAll
       ? `The whole recording, ${lasted(to - from)}.`
       : `${this.#time(from)} to ${this.#time(to)}, ${lasted(to - from)}.`;
-    this.#saving.showModal();
+    this.#exporting.showModal();
   }
 
   complain(reason: string): void {

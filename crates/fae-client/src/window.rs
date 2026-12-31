@@ -284,7 +284,7 @@ impl Loader {
 
     /// Lets the person choose where to put a video.
     pub fn pick_video(&self, film: Film, name: &str) {
-        self.pick_target(name, move |to| FilesWish::SaveVideo { film, to });
+        self.pick_target(name, move |to| FilesWish::ExportVideo { film, to });
     }
 
     /// Lets the person choose an image.

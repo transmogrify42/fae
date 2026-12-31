@@ -505,7 +505,7 @@ impl Panel {
 
     pub fn hear_files(&mut self, news: courier::News) {
         if let courier::News::MayUse(may) = &news {
-            self.recordings.may_save = may.videos;
+            self.recordings.may_export = may.videos;
         }
         self.files.hear(news);
         self.is_stale = true;

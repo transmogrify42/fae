@@ -2734,7 +2734,7 @@ dialog {
   }
 
   .find,
-  header :is(.ask, .save) {
+  header :is(.ask, .export) {
     flex: none;
     display: grid;
     place-items: center;
@@ -3520,7 +3520,7 @@ dialog {
 }
 
 /* Over the player, which is dark. */
-#saving {
+#exporting {
   color-scheme: dark;
   width: 24rem;
 

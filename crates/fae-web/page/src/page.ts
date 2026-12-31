@@ -842,7 +842,7 @@ function hear({ data }: MessageEvent<ToPage>): void {
       break;
     case "may copy files":
       files.allow(data.canSend, data.canGet, data.canPause);
-      recordings.player.canSave = data.canSaveVideos;
+      recordings.player.canExport = data.canExport;
       shape(() => toFiles.forEach((button) => (button.hidden = !files.isAllowed)));
       break;
     case "folder":

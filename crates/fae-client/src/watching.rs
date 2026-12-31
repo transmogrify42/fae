@@ -69,10 +69,10 @@ pub struct Watching {
     /// Something that was found, and until when to mark it.
     pointed_out: Option<([u16; 4], Instant)>,
     /// What someone may want to save as a video, if they still do after reading about it.
-    saving: Option<Saving>,
+    exporting: Option<Exporting>,
 }
 
-struct Saving {
+struct Exporting {
     film: Film,
     /// The name for the file.
     name: String,
@@ -143,7 +143,7 @@ impl Watching {
             search: Search::default(),
             wants_focus: false,
             pointed_out: None,
-            saving: None,
+            exporting: None,
         };
         if let Some(moment) = moment {
             watching.point_out(moment);
@@ -312,7 +312,7 @@ impl Watching {
     }
 
     /// All of it, or only the part that is chosen.
-    fn ask_to_save(&mut self, is_all: bool) {
+    fn ask_to_export(&mut self, is_all: bool) {
         let Some(now) = self.now else { return };
         let recording = &self.recording;
         let chosen = self.timeline.chosen().filter(|_| !is_all);
@@ -327,7 +327,7 @@ impl Watching {
             format!("{from} to {to}, {long}.")
         };
         let when = clock(recording.started, since, "%Y-%m-%d %H.%M");
-        self.saving = Some(Saving {
+        self.exporting = Some(Exporting {
             film: Film {
                 recording: recording.id.to_string(),
                 since,
@@ -343,9 +343,9 @@ impl Watching {
     }
 
     /// Returns what someone wants to save, and the name for the file.
-    pub fn draw_saving(&mut self, context: &Context) -> Option<(Film, String)> {
-        let saving = self.saving.as_ref()?;
-        let shown = Modal::new(Id::unique("saving"))
+    pub fn draw_exporting(&mut self, context: &Context) -> Option<(Film, String)> {
+        let exporting = self.exporting.as_ref()?;
+        let shown = Modal::new(Id::unique("exporting"))
             .backdrop_color(Color32::TRANSPARENT)
             .frame(card(Colors::of(context), 28).inner_margin(24))
             .show(context, |ui| {
@@ -353,29 +353,31 @@ impl Watching {
                 ui.spacing_mut().item_spacing = vec2(4.0, 0.0);
                 let mut closes = false;
                 row(ui, 32.0, |ui| {
-                    ui.label(RichText::new("Save as video").font(bold(26.0)));
+                    ui.label(RichText::new("Export video").font(bold(26.0)));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         closes = cross(ui, "Close", true).clicked();
                     });
                 });
                 ui.add_space(16.0);
-                ui.label(&saving.about);
+                ui.label(&exporting.about);
                 ui.add_space(8.0);
                 let warning =
                     "The video isn\u{2019}t encrypted. Anyone who has the file can watch it.";
                 ui.label(RichText::new(warning).color(Colors::of(context).dim));
                 ui.add_space(20.0);
                 let size = vec2(ui.available_width(), 48.0);
-                (closes, button(ui, "Save", true, size).clicked())
+                (closes, button(ui, "Export", true, size).clicked())
             });
         let (closes, saves) = shown.inner;
         if !saves {
             if closes || shown.should_close() {
-                self.saving = None;
+                self.exporting = None;
             }
             return None;
         }
-        self.saving.take().map(|saving| (saving.film, saving.name))
+        self.exporting
+            .take()
+            .map(|exporting| (exporting.film, exporting.name))
     }
 
     /// `agents` are those that this person can ask. Returns whether it stays open.
@@ -384,11 +386,11 @@ impl Watching {
         context: &Context,
         is_muted: bool,
         agents: &[String],
-        may_save: bool,
+        may_export: bool,
     ) -> bool {
         let can = Can {
             ask: !agents.is_empty(),
-            save: may_save,
+            export: may_export,
         };
         let mut play = Play {
             is_heard: !is_muted,
@@ -413,7 +415,7 @@ impl Watching {
         {
             self.go_to(i64::from(now.at) + by * STEP);
         }
-        if closes && self.saving.take().is_some() {
+        if closes && self.exporting.take().is_some() {
             closes = false;
         }
         if closes && self.beside.is_some() {
@@ -501,9 +503,9 @@ impl Watching {
                                 self.open_beside((!is_open).then_some(beside));
                             }
                         }
-                        if can.save && icon_button(ui, Icon::Save, "Save as video", 28.0).clicked()
+                        if can.export && icon_button(ui, Icon::Save, "Export video", 28.0).clicked()
                         {
-                            self.ask_to_save(true);
+                            self.ask_to_export(true);
                         }
                         cross(ui, "Close", true).clicked()
                     })
@@ -655,7 +657,7 @@ impl Watching {
                 Some(Wish::Seek(at)) if at != now.at => self.go_to(at.into()),
                 Some(Wish::Peek(at)) => self.player.peek(at),
                 Some(Wish::Ask) => self.open_beside(Some(Beside::Asking)),
-                Some(Wish::Save) => self.ask_to_save(false),
+                Some(Wish::Export) => self.ask_to_export(false),
                 _ => {}
             }
         });

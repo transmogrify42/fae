@@ -127,7 +127,7 @@ export class Timeline {
   onSeek = (_: number): void => {};
   onPeek = (_: number): void => {};
   /** Someone wants this part as a video. */
-  onSave = (_: View): void => {};
+  onExport = (_: View): void => {};
   /** Someone has chosen a period, or none any more. */
   onPeriod = (_: View | undefined): void => {};
   /** How to write a time. */
@@ -148,7 +148,7 @@ export class Timeline {
       this.show(this.#chosen);
       this.choose(undefined);
     });
-    find(".save").addEventListener("click", () => this.onSave(this.period));
+    find(".export").addEventListener("click", () => this.onExport(this.period));
     this.#picture = find("canvas");
     this.#bar.addEventListener("input", () => this.onSeek(Number(this.#bar.value)));
     element.addEventListener("pointerdown", (event) => this.#press(event));

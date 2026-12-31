@@ -74,7 +74,7 @@ pub struct Recordings {
     /// Those that this person can ask.
     pub agents: Vec<String>,
     /// Whether they can have recordings as videos.
-    pub may_save: bool,
+    pub may_export: bool,
     watching: Option<Watching>,
     /// Counts them, because news of an old one can still be on its way.
     number: u64,
@@ -96,7 +96,7 @@ impl Recordings {
             days: None,
             search: Search::default(),
             agents: Vec::new(),
-            may_save: false,
+            may_export: false,
             watching: None,
             number: 0,
         }
@@ -485,8 +485,8 @@ impl Recordings {
         let Some(watching) = &mut self.watching else {
             return false;
         };
-        let is_open = watching.draw(context, is_muted, &self.agents, self.may_save);
-        if let Some((film, name)) = watching.draw_saving(context) {
+        let is_open = watching.draw(context, is_muted, &self.agents, self.may_export);
+        if let Some((film, name)) = watching.draw_exporting(context) {
             self.loader.pick_video(film, &name);
         }
         is_open

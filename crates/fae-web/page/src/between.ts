@@ -104,7 +104,7 @@ export type Input =
   | { does: "upload folder"; key: number; name: string; folder: string }
   | { does: "fill folder"; key: number; is: Item["is"] }
   | { does: "download"; path: string; size: number }
-  | ({ does: "save video" } & Film)
+  | ({ does: "export video" } & Film)
   | { does: "stop copying" | "pause copying" | "resume copying"; key: number }
   | { does: "record"; isOn: boolean }
   /** How much of its past the desktop keeps. Zero stops that. */
@@ -468,7 +468,7 @@ export type ToPage =
   /** In the desktop. */
   | { tells: "copied"; things: Blob[]; number: number }
   | { tells: "clippings"; about: string; data: Uint8Array<ArrayBuffer> }
-  | { tells: "may copy files"; canSend: boolean; canGet: boolean; canPause: boolean; canSaveVideos: boolean }
+  | { tells: "may copy files"; canSend: boolean; canGet: boolean; canPause: boolean; canExport: boolean }
   | { tells: "folder"; folder: Folder }
   | { tells: "copying"; transfer: Transfer }
   /** From the desktop, or something that was printed there. */

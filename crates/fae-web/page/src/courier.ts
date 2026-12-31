@@ -140,7 +140,7 @@ const WISHES = [
   "upload folder",
   "fill folder",
   "download",
-  "save video",
+  "export video",
   "stop copying",
   "pause copying",
   "resume copying",
@@ -193,7 +193,7 @@ export class Courier {
       case "download":
         this.#add(wish.path.slice(wish.path.lastIndexOf("/") + 1), wish.size, wish.path);
         break;
-      case "save video":
+      case "export video":
         this.#addVideo(wish);
         break;
       case "upload folder":
