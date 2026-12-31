@@ -2793,7 +2793,7 @@ Results so far:
     pictures each second, and one size. The MP4 file and its AAC sound come from crates in Rust, the video from x264.
   - 19 seconds of 1080p with a playing video took 5 seconds on 4 cores, and became 14 MB. 13 seconds at 1280x800 took 1 to
     1.4 seconds, and became 2 to 3 MB. One hour of constant movement at 1080p would take about 16 minutes.
-  - Left: the buttons are built but hidden (`videos` in `viewers/people.rs`) until their design is approved. Then the docs.
+  - Left: the buttons on the play bar and in the list of recordings are built but hidden (`videos` in `viewers/people.rs`) until their design is approved. Then the docs.
   - Untested: macOS, Windows, recordings from GPU encoders, Safari and Firefox.
 - [ ] Audits of the features and the ease of use of these, compared with Fae.
 

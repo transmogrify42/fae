@@ -370,7 +370,7 @@ for (const button of document.querySelectorAll(".to-call")) {
 const files = new Files(tell);
 files.isReady = () => cover.hidden === true;
 files.onClose = takeKeyboard;
-files.goWith(recordings.player.window);
+files.goWith(recordings.window, recordings.player.window);
 const toFiles = document.querySelectorAll<HTMLElement>(".to-files");
 for (const button of toFiles) {
   button.addEventListener("click", () => {
@@ -842,7 +842,7 @@ function hear({ data }: MessageEvent<ToPage>): void {
       break;
     case "may copy files":
       files.allow(data.canSend, data.canGet, data.canPause);
-      recordings.player.canExport = data.canExport;
+      recordings.canExport = data.canExport;
       shape(() => toFiles.forEach((button) => (button.hidden = !files.isAllowed)));
       break;
     case "folder":

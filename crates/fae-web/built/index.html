@@ -306,7 +306,6 @@
         <h2 id="player-title"></h2>
         <button type="button" class="ask" aria-label="Ask an agent" title="Ask an agent" aria-expanded="false" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 4.500h12v9h-6l-3.500 3v-3H4z"/></svg></button>
         <button type="button" class="find" aria-label="Search" title="Search" aria-expanded="false" aria-controls="player-search"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8.750 14a5.250 5.250 0 1 0 0-10.500a5.250 5.250 0 0 0 0 10.500M12.750 12.750l3.750 3.750"/></svg></button>
-        <button type="button" class="export" aria-label="Export video" title="Export video" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3.500v9M6.500 9.300l3.500 3.500 3.500-3.500M4 16.500h12"/></svg></button>
         <button type="button" class="close" aria-label="Close" title="Close"></button>
       </header>
       <p role="alert"></p>
@@ -342,7 +341,6 @@
             <output></output>
             <button type="button" class="zoom">Zoom in</button>
             <button type="button" class="ask">Ask an agent</button>
-            <button type="button" class="export" hidden>Export video</button>
           </div>
           <div class="there" aria-hidden="true"><canvas></canvas><strong></strong><span></span><time></time></div>
         </div>
@@ -354,6 +352,7 @@
           <option value="4">4×</option>
           <option value="8">8×</option>
         </select>
+        <button type="button" class="export" hidden>Export</button>
       </footer>
     </dialog>
     <dialog id="exporting" aria-labelledby="exporting-title">

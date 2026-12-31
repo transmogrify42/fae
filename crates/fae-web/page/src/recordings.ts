@@ -114,6 +114,8 @@ export function clock(date: Date): string {
 export class Recordings {
   #list = document.querySelector<HTMLDialogElement>("#recordings")!;
   #player: Player;
+  #exporting: Exporting;
+  #canExport = false;
   #tell: (input: Input) => void;
   #recorded = document.querySelector<HTMLButtonElement>(".device.recorded")!;
   #past = document.querySelector<HTMLButtonElement>(".device.past")!;
@@ -132,7 +134,8 @@ export class Recordings {
 
   constructor(tell: (message: ToWorker, transfer?: Transferable[]) => void) {
     this.#tell = tell;
-    this.#player = new Player(tell);
+    this.#exporting = new Exporting(tell);
+    this.#player = new Player(tell, this.#exporting);
     this.#player.onClose = () => this.onClose();
     dialog.setUp(this.#list, () => {
       if (!this.#player.isOpen) {
@@ -333,6 +336,16 @@ export class Recordings {
     }
   }
 
+  get window(): HTMLDialogElement {
+    return this.#list;
+  }
+
+  set canExport(can: boolean) {
+    this.#canExport = this.#player.canExport = can;
+    this.#list.querySelectorAll<HTMLElement>("ul .export:not([data-on])").forEach((button) => (button.hidden = !can));
+    can || this.#exporting.close();
+  }
+
   get player(): Player {
     return this.#player;
   }
@@ -341,8 +354,8 @@ export class Recordings {
     const { id, title, started, milliseconds, bytes, isOn, isMemory } = recording;
     const row = document.createElement("li");
     row.innerHTML =
-      '<button type="button"><strong></strong><small></small></button><button type="button" class="delete"></button>';
-    const [watch, remove] = row.querySelectorAll("button") as unknown as [HTMLElement, HTMLButtonElement];
+      '<button type="button"><strong></strong><small></small></button><button type="button" class="export">Export</button><button type="button" class="delete"></button>';
+    const [watch, save, remove] = row.querySelectorAll("button") as unknown as [HTMLElement, HTMLElement, HTMLButtonElement];
     watch.querySelector("strong")!.textContent = isMemory ? `Time travel in ${title}` : title;
     watch.querySelector("small")!.textContent = isOn
       ? `${when(started)}, still on, ${size(bytes).replace(" ", "\u00a0")}`
@@ -350,6 +363,12 @@ export class Recordings {
     watch.addEventListener("click", () => {
       this.#player.open(recording);
       this.#list.close();
+    });
+    save.hidden = isOn || !this.#canExport;
+    save.toggleAttribute("data-on", isOn);
+    save.ariaLabel = `Export ${when(started)}`;
+    save.addEventListener("click", () => {
+      this.#exporting.ask(recording, { from: 0, to: milliseconds }, ALL_OF_IT);
     });
     remove.hidden = isOn || !this.#now?.mayRecord;
     const say = (what: string) => {
@@ -371,6 +390,34 @@ export class Recordings {
       }
     });
     return row;
+  }
+}
+
+const ALL_OF_IT = "The whole recording";
+
+/** The question before a recording, or a part of it, becomes a video that anyone can watch. */
+class Exporting {
+  #window = document.querySelector<HTMLDialogElement>("#exporting")!;
+  #film: Film | undefined;
+
+  constructor(tell: (message: ToWorker) => void) {
+    dialog.setUp(this.#window, () => {});
+    this.#window.querySelector("form")!.addEventListener("submit", () => {
+      tell({ does: "export video", ...this.#film! });
+    });
+  }
+
+  ask({ id, title, started }: Recorded, { from, to }: { from: number; to: number }, part: string): void {
+    const name = nameOf(title, new Date(started * 1000 + from));
+    this.#film = { recording: id, name, since: Math.floor(from), until: Math.ceil(to) };
+    // In whole seconds, like the times in `part`.
+    const long = (Math.floor(to / 1000) - Math.floor(from / 1000)) * 1000;
+    this.#window.querySelector(".about")!.textContent = `${part}, ${lasted(long)}.`;
+    this.#window.showModal();
+  }
+
+  close(): void {
+    this.#window.close();
   }
 }
 
@@ -401,21 +448,17 @@ class Player {
   #now: Watched | undefined;
   #hiding: number | undefined;
   onClose = (): void => {};
-  /** Asks before a video is made. */
-  #exporting = document.querySelector<HTMLDialogElement>("#exporting")!;
-  #exporters = this.#window.querySelectorAll<HTMLButtonElement>("button.export");
-  #film: Film | undefined;
+  #exporting: Exporting;
+  #exporter = this.#window.querySelector<HTMLButtonElement>("button.export")!;
 
-  constructor(tell: (message: ToWorker, transfer?: Transferable[]) => void) {
+  constructor(tell: (message: ToWorker, transfer?: Transferable[]) => void, exporting: Exporting) {
     this.#tell = tell;
-    dialog.setUp(this.#exporting, () => {});
-    this.#exporting.querySelector("form")!.addEventListener("submit", () => {
-      this.#tell({ does: "export video", ...this.#film! });
+    this.#exporting = exporting;
+    this.#exporter.addEventListener("click", () => {
+      const { period, hasChosen } = this.#timeline;
+      const name = hasChosen ? `${this.#time(period.from)} to ${this.#time(period.to)}` : ALL_OF_IT;
+      this.#exporting.ask(this.#recording!, period, name);
     });
-    this.#window.querySelector("header .export")!.addEventListener("click", () => {
-      this.#now && this.#askToExport({ from: this.#now.start, to: this.#now.end }, true);
-    });
-    this.#timeline.onExport = (part) => this.#askToExport(part, false);
     dialog.setUp(this.#window, () => {
       this.asking.clear();
       this.#tell({ does: "stop watching" });
@@ -505,18 +548,7 @@ class Player {
   }
 
   set canExport(can: boolean) {
-    this.#exporters.forEach((button) => (button.hidden = !can));
-    can || this.#exporting.close();
-  }
-
-  #askToExport({ from, to }: { from: number; to: number }, isAll: boolean): void {
-    const { id, title, started } = this.#recording!;
-    const name = nameOf(title, new Date(started * 1000 + from));
-    this.#film = { recording: id, name, since: Math.floor(from), until: Math.ceil(to) };
-    this.#exporting.querySelector(".about")!.textContent = isAll
-      ? `The whole recording, ${lasted(to - from)}.`
-      : `${this.#time(from)} to ${this.#time(to)}, ${lasted(to - from)}.`;
-    this.#exporting.showModal();
+    this.#exporter.hidden = !can;
   }
 
   complain(reason: string): void {

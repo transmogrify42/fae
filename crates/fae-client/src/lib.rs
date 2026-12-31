@@ -21,6 +21,7 @@ mod device;
 mod direct;
 mod drops;
 mod exact;
+mod exporting;
 mod faces;
 mod files;
 mod finding;

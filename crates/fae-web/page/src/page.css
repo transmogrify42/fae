@@ -1987,7 +1987,8 @@ dialog {
 
 #settings .row > button,
 #settings .copy,
-#recordings :is(.delete, .askers button, .all) {
+#recordings :is(.delete, .export, .askers button, .all),
+#player footer .export {
   height: 2.25rem;
   padding: 0 1rem;
   font: inherit;
@@ -2452,18 +2453,18 @@ dialog {
     gap: 1rem;
   }
 
-  > ul[hidden] {
+  > ul:not(#going)[hidden] {
     display: none;
   }
 
-  > ul {
+  > ul:not(#going) {
     margin: 0 -0.75rem;
     padding: 0;
     overflow-y: auto;
     list-style: none;
   }
 
-  > ul li {
+  > ul:not(#going) li {
     display: flex;
     align-items: center;
     gap: 0.75rem;
@@ -2475,7 +2476,7 @@ dialog {
     }
   }
 
-  > ul li button:first-child {
+  > ul:not(#going) li button:first-child {
     flex: 1;
     min-width: 0;
     padding: 0.625rem 0.75rem;
@@ -2489,7 +2490,7 @@ dialog {
     cursor: pointer;
   }
 
-  > ul strong {
+  > ul:not(#going) strong {
     display: block;
     font-weight: 600;
     overflow: hidden;
@@ -2497,11 +2498,11 @@ dialog {
     white-space: nowrap;
   }
 
-  > ul small {
+  > ul:not(#going) small {
     font-variant-numeric: tabular-nums;
   }
 
-  :is(.delete, .askers, .all, .about)[hidden] {
+  :is(.delete, .export, .askers, .all, .about)[hidden] {
     display: none;
   }
 
@@ -2696,6 +2697,14 @@ dialog {
     white-space: nowrap;
   }
 
+  footer .export {
+    flex: none;
+
+    &[hidden] {
+      display: none;
+    }
+  }
+
   .run {
     flex: none;
     display: grid;
@@ -2734,7 +2743,7 @@ dialog {
   }
 
   .find,
-  header :is(.ask, .export) {
+  header .ask {
     flex: none;
     display: grid;
     place-items: center;
@@ -3519,10 +3528,13 @@ dialog {
   }
 }
 
-/* Over the player, which is dark. */
 #exporting {
-  color-scheme: dark;
   width: 24rem;
+
+  /* Which is dark. */
+  #player[open] ~ & {
+    color-scheme: dark;
+  }
 
   &[open] {
     gap: 1rem;

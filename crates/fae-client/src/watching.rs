@@ -2,21 +2,20 @@
 
 use crate::asking::{About, Asking, Place};
 use crate::chat::when;
-use crate::courier::Film;
+use crate::exporting::Exporting;
 use crate::finding::Search;
 use crate::overlay::{Overlay, View};
 use crate::people::People;
 use crate::picture;
 use crate::player::{News, Play, Player, Watched};
-use crate::recordings::lasted;
 use crate::session::{Frame, Remote};
-use crate::timeline::{self, Can, Only, Timeline, Wish, point_out};
+use crate::timeline::{self, Only, Timeline, Wish, point_out};
 use crate::ui::{
     Colors, Icon, bold, button, card, cross, icon_button, main_icon_button, ring, row,
 };
 use egui::{
-    Align, Align2, Area, Color32, ComboBox, Context, Id, Key, Layout, Modal, Modifiers, Order,
-    Rect, RichText, Role, ScrollArea, Sense, Ui, Vec2, WidgetInfo, pos2, vec2,
+    Align, Align2, Area, Color32, ComboBox, Context, Id, Key, Layout, Modifiers, Order, Rect,
+    RichText, Role, ScrollArea, Sense, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 use fae_protocol::{Moment, Person, Received, Recorded, RecordingsTold, Shown};
 use std::time::{Duration, Instant};
@@ -37,6 +36,14 @@ const WIDTH: f32 = 896.0;
 /// How wide what is beside the picture is. In a narrower window than this it is over the picture.
 const BESIDE: f32 = 336.0;
 const NARROW: f32 = 768.0;
+
+/// What this person can do with a recording, apart from watching it.
+#[derive(Clone, Copy)]
+struct Can {
+    /// There is an agent to ask.
+    ask: bool,
+    export: bool,
+}
 
 /// What is beside the picture.
 #[derive(Clone, Copy, PartialEq)]
@@ -68,15 +75,8 @@ pub struct Watching {
     wants_focus: bool,
     /// Something that was found, and until when to mark it.
     pointed_out: Option<([u16; 4], Instant)>,
-    /// What someone may want to save as a video, if they still do after reading about it.
-    exporting: Option<Exporting>,
-}
-
-struct Exporting {
-    film: Film,
-    /// The name for the file.
-    name: String,
-    about: String,
+    /// Someone has just asked for a video.
+    exports: bool,
 }
 
 /// Such as 1:02:09.
@@ -143,7 +143,7 @@ impl Watching {
             search: Search::default(),
             wants_focus: false,
             pointed_out: None,
-            exporting: None,
+            exports: false,
         };
         if let Some(moment) = moment {
             watching.point_out(moment);
@@ -311,73 +311,18 @@ impl Watching {
         }
     }
 
-    /// All of it, or only the part that is chosen.
-    fn ask_to_export(&mut self, is_all: bool) {
-        let Some(now) = self.now else { return };
+    /// The question before the part that is chosen becomes a video, or all of it if none is.
+    /// None if nobody wants that.
+    pub fn take_export(&mut self) -> Option<Exporting> {
+        let now = self.now.filter(|_| std::mem::take(&mut self.exports))?;
         let recording = &self.recording;
-        let chosen = self.timeline.chosen().filter(|_| !is_all);
-        let (since, until) = chosen.map_or((now.start, now.end), |part| {
-            (part.from as u32, part.to.ceil() as u32)
-        });
-        let long = lasted(until.saturating_sub(since));
-        let about = if is_all {
-            format!("The whole recording, {long}.")
-        } else {
-            let [from, to] = [since, until].map(|at| time(recording, at));
-            format!("{from} to {to}, {long}.")
+        let Some(part) = self.timeline.chosen() else {
+            return Some(Exporting::whole(recording, now.start, now.end));
         };
-        let when = clock(recording.started, since, "%Y-%m-%d %H.%M");
-        self.exporting = Some(Exporting {
-            film: Film {
-                recording: recording.id.to_string(),
-                since,
-                until,
-            },
-            // Such as ":32", for one without a name.
-            name: match recording.title.strip_prefix(':') {
-                Some(display) => format!("Desktop {display} {when}.mp4"),
-                None => format!("{} {when}.mp4", recording.title),
-            },
-            about,
-        });
-    }
-
-    /// Returns what someone wants to save, and the name for the file.
-    pub fn draw_exporting(&mut self, context: &Context) -> Option<(Film, String)> {
-        let exporting = self.exporting.as_ref()?;
-        let shown = Modal::new(Id::unique("exporting"))
-            .backdrop_color(Color32::TRANSPARENT)
-            .frame(card(Colors::of(context), 28).inner_margin(24))
-            .show(context, |ui| {
-                ui.set_width(336.0);
-                ui.spacing_mut().item_spacing = vec2(4.0, 0.0);
-                let mut closes = false;
-                row(ui, 32.0, |ui| {
-                    ui.label(RichText::new("Export video").font(bold(26.0)));
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        closes = cross(ui, "Close", true).clicked();
-                    });
-                });
-                ui.add_space(16.0);
-                ui.label(&exporting.about);
-                ui.add_space(8.0);
-                let warning =
-                    "The video isn\u{2019}t encrypted. Anyone who has the file can watch it.";
-                ui.label(RichText::new(warning).color(Colors::of(context).dim));
-                ui.add_space(20.0);
-                let size = vec2(ui.available_width(), 48.0);
-                (closes, button(ui, "Export", true, size).clicked())
-            });
-        let (closes, saves) = shown.inner;
-        if !saves {
-            if closes || shown.should_close() {
-                self.exporting = None;
-            }
-            return None;
-        }
-        self.exporting
-            .take()
-            .map(|exporting| (exporting.film, exporting.name))
+        let part = [part.from as u32, part.to.ceil() as u32];
+        let [from, to] = part.map(|at| time(recording, at));
+        let name = format!("{from} to {to}");
+        Some(Exporting::new(recording, part[0], part[1], &name))
     }
 
     /// `agents` are those that this person can ask. Returns whether it stays open.
@@ -414,9 +359,6 @@ impl Watching {
             && let Some(now) = self.now
         {
             self.go_to(i64::from(now.at) + by * STEP);
-        }
-        if closes && self.exporting.take().is_some() {
-            closes = false;
         }
         if closes && self.beside.is_some() {
             self.open_beside(None);
@@ -502,10 +444,6 @@ impl Watching {
                             if switch_button(ui, icon, label, is_open) {
                                 self.open_beside((!is_open).then_some(beside));
                             }
-                        }
-                        if can.export && icon_button(ui, Icon::Save, "Export video", 28.0).clicked()
-                        {
-                            self.ask_to_export(true);
                         }
                         cross(ui, "Close", true).clicked()
                     })
@@ -630,6 +568,9 @@ impl Watching {
         };
         ui.label(time(&self.recording, now.at));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if can.export {
+                self.exports |= button(ui, "Export", false, vec2(0.0, 36.0)).clicked();
+            }
             let name = |speed: f32| format!("{speed}×");
             let list = ComboBox::from_id_salt("speed")
                 .width(72.0)
@@ -653,11 +594,10 @@ impl Watching {
             ui.label(RichText::new(end).color(Colors::of(ui.ctx()).dim));
             let recording = &self.recording;
             let time = |at| time(recording, at);
-            match self.timeline.draw(ui, now, &time, can) {
+            match self.timeline.draw(ui, now, &time, can.ask) {
                 Some(Wish::Seek(at)) if at != now.at => self.go_to(at.into()),
                 Some(Wish::Peek(at)) => self.player.peek(at),
                 Some(Wish::Ask) => self.open_beside(Some(Beside::Asking)),
-                Some(Wish::Export) => self.ask_to_export(false),
                 _ => {}
             }
         });

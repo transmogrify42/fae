@@ -97,6 +97,8 @@ export class Files {
   #canSend = false;
   #canGet = false;
   #canPause = false;
+  /** Other windows that show what is on its way. */
+  #others: HTMLDialogElement[] = [];
   /** Whether there is a desktop to drop something on. */
   isReady = (): boolean => false;
   onClose = (): void => {};
@@ -151,11 +153,10 @@ export class Files {
     return this.#canSend || this.#canGet;
   }
 
-  /** What is on its way shows in this window while it is open. */
-  goWith(window: HTMLDialogElement): void {
-    window.addEventListener("toggle", () => {
-      window.open ? window.append(this.#going) : this.#attach();
-    });
+  /** What is on its way shows in these windows while they are open. */
+  goWith(...windows: HTMLDialogElement[]): void {
+    this.#others = windows;
+    windows.forEach((window) => window.addEventListener("toggle", () => this.#attach()));
   }
 
   open(): void {
@@ -186,7 +187,8 @@ export class Files {
 
   /** While the window is open, nothing outside of it can be seen or clicked. */
   #attach(): void {
-    const around = this.#window.open ? this.#window : document.querySelector("#over")!;
+    const open = [this.#window, ...this.#others].find((window) => window.open);
+    const around = open ?? document.querySelector("#over")!;
     around.append(this.#going, this.#target);
   }
 

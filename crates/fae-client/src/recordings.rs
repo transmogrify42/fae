@@ -4,6 +4,7 @@
 use crate::asking::{About, Place, Talk};
 use crate::chat::{day, time, when};
 use crate::device::{self, round_button};
+use crate::exporting::{Answer, Exporting};
 use crate::files::size;
 use crate::finding::Search;
 use crate::overlay::{Overlay, View};
@@ -16,7 +17,8 @@ use crate::ui::{Colors, Icon, bold, button, field, ring};
 use crate::watching::{Watching, clock};
 use crate::window::Loader;
 use egui::{
-    Align, Align2, Color32, Context, Key, Layout, Pos2, RichText, Role, Sense, Ui, WidgetInfo, vec2,
+    Align, Align2, Color32, Context, Key, Layout, Modifiers, Pos2, RichText, Role, Sense, Ui,
+    WidgetInfo, vec2,
 };
 use fae_protocol::{
     Moment, Received, Recorded, Recording, RecordingsTold, RecordingsWanted, ToClient, ToServer,
@@ -75,6 +77,8 @@ pub struct Recordings {
     pub agents: Vec<String>,
     /// Whether they can have recordings as videos.
     pub may_export: bool,
+    /// What someone may want as a video, if they still do after reading about it.
+    exporting: Option<Exporting>,
     watching: Option<Watching>,
     /// Counts them, because news of an old one can still be on its way.
     number: u64,
@@ -97,6 +101,7 @@ impl Recordings {
             search: Search::default(),
             agents: Vec::new(),
             may_export: false,
+            exporting: None,
             watching: None,
             number: 0,
         }
@@ -235,6 +240,7 @@ impl Recordings {
     /// Nobody watches any more.
     pub fn close(&mut self) {
         if self.watching.take().is_some() {
+            self.exporting = None;
             self.sound.take_over(false);
         }
     }
@@ -253,6 +259,7 @@ impl Recordings {
         self.search = Search::default();
         self.all = None;
         self.sure = None;
+        self.exporting = None;
         self.problem.clear();
     }
 
@@ -388,7 +395,7 @@ impl Recordings {
         if !about.is_empty() {
             ui.label(RichText::new(about).color(colors.dim));
         }
-        let (mut watch, mut delete) = (None, None);
+        let (mut watch, mut delete, mut export) = (None, None, None);
         if !all.is_empty() {
             let hint = if self.agents.is_empty() {
                 "Search all recordings"
@@ -458,17 +465,22 @@ impl Recordings {
                 watch = Some((recording.clone(), Some(moment.clone())));
             }
         }
-        let may_record = self.now.may_record;
+        let (may_record, may_export) = (self.now.may_record, self.may_export);
         for recording in all.iter().filter(|_| !is_search) {
             let is_sure = self.sure.as_deref() == Some(&recording.id);
             ui.push_id(&recording.id, |ui| {
-                match recording_row(ui, recording, is_sure, may_record) {
+                match recording_row(ui, recording, is_sure, may_record, may_export) {
                     Some(Click::Watch) => watch = Some((recording.clone(), None)),
                     Some(Click::Delete) => delete = Some(recording.id.clone().into_owned()),
+                    Some(Click::Export) => {
+                        export = Some(Exporting::whole(recording, 0, recording.milliseconds));
+                    }
                     None => {}
                 }
             });
         }
+        self.exporting = export.or(self.exporting.take());
+        self.draw_exporting(ui.ctx());
         if let Some(id) = delete {
             // Nothing brings it back.
             if self.sure.as_deref() == Some(&id) {
@@ -485,11 +497,24 @@ impl Recordings {
         let Some(watching) = &mut self.watching else {
             return false;
         };
-        let is_open = watching.draw(context, is_muted, &self.agents, self.may_export);
-        if let Some((film, name)) = watching.draw_exporting(context) {
-            self.loader.pick_video(film, &name);
+        // It only closes the question, if there is one.
+        if self.exporting.is_some()
+            && context.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape))
+        {
+            self.exporting = None;
         }
+        let is_open = watching.draw(context, is_muted, &self.agents, self.may_export);
+        self.exporting = watching.take_export().or(self.exporting.take());
+        self.draw_exporting(context);
         is_open
+    }
+
+    fn draw_exporting(&mut self, context: &Context) {
+        let answer = self.exporting.as_ref().and_then(|one| one.draw(context));
+        let Some(answer) = answer else { return };
+        if let (Answer::Yes, Some(one)) = (answer, self.exporting.take()) {
+            self.loader.pick_video(one.film, &one.name);
+        }
     }
 }
 
@@ -538,6 +563,7 @@ pub fn lasted(milliseconds: u32) -> String {
 
 enum Click {
     Watch,
+    Export,
     Delete,
 }
 
@@ -546,6 +572,7 @@ fn recording_row(
     recording: &Recorded,
     is_sure: bool,
     may_delete: bool,
+    may_export: bool,
 ) -> Option<Click> {
     let colors = Colors::of(ui.ctx());
     let title = if recording.is_memory {
@@ -576,20 +603,29 @@ fn recording_row(
     painter.text(left + vec2(0.0, 2.0), below, about, font(13.0), colors.dim);
     ring(ui, &response, 12.0);
     let mut click = response.clicked().then_some(Click::Watch);
-    if may_delete && !recording.is_on {
+    if (may_delete || may_export) && !recording.is_on {
         let layout = Layout::right_to_left(Align::Center);
         ui.scope_builder(egui::UiBuilder::new().max_rect(area).layout(layout), |ui| {
-            let text = if is_sure {
-                "Delete for good?"
-            } else {
-                "Delete"
-            };
-            let delete = button(ui, text, is_sure, vec2(0.0, 32.0));
             // They would all sound the same.
-            let name = format!("{text} {day} at {}", time(recording.started));
-            delete.widget_info(|| WidgetInfo::labeled(Role::Button, true, name.clone()));
-            if delete.clicked() {
-                click = Some(Click::Delete);
+            let when = format!("{day} at {}", time(recording.started));
+            let mut offer = |ui: &mut Ui, text, is_main, does| {
+                let button = button(ui, text, is_main, vec2(0.0, 32.0));
+                let name = format!("{text} {when}");
+                button.widget_info(|| WidgetInfo::labeled(Role::Button, true, name.clone()));
+                if button.clicked() {
+                    click = Some(does);
+                }
+            };
+            if may_delete {
+                let text = if is_sure {
+                    "Delete for good?"
+                } else {
+                    "Delete"
+                };
+                offer(ui, text, is_sure, Click::Delete);
+            }
+            if may_export {
+                offer(ui, "Export", false, Click::Export);
             }
         });
     }
