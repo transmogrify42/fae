@@ -60,6 +60,7 @@ mod typing;
 mod usb_devices;
 mod va;
 mod virtual_screen;
+pub mod watchers;
 mod wayland_screen;
 mod windows;
 mod x_display;

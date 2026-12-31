@@ -424,6 +424,17 @@ Exactly one of these at a time.
 | 60 | `sign` | [`Sign`](#sign) |  |
 | 61 | `goTo` | `UInt16` | Sign in at this port instead, on the same computer. |
 | 62 | `clippings` | [`Clippings`](#clippings) |  |
+| 63 | `problem` | [`Problem`](#problem) | Only for the owner, at the start and whenever it changes. |
+
+### Problem
+
+With the computer that the desktop is on, and what someone can do about it.
+
+| Number | Name | Type | Meaning |
+| --- | --- | --- | --- |
+| 0 | `title` | `Text` | Empty once it is over. |
+| 1 | `text` | `Text` |  |
+| 2 | `command` | `Text` | For a terminal there. |
 
 ### Sign
 

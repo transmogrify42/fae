@@ -36,7 +36,9 @@ use connecting::Devices;
 pub use connecting::{Connected, Kind, News, PortNews};
 use copying::Copied;
 use fae_protocol::link::Secret;
-use fae_protocol::{App, Fit, Format, Limit, Look, Monitor, Picture, Quality, ToClient};
+use fae_protocol::{
+    Access, App, Fit, Format, Limit, Look, Monitor, Picture, Problem, Quality, ToClient,
+};
 use filming::Camera;
 pub use filming::Shot;
 pub use fitting::Room;
@@ -167,6 +169,8 @@ struct List {
     mark: Option<Watermark>,
     /// The current cursor, for people who join later.
     cursor: Option<Arc<[u8]>>,
+    /// With the computer, for owners.
+    problem: Option<Problem<'static>>,
     /// The number of whoever typed or clicked last. Zero for nobody.
     typist: u64,
     drawings: Drawings,
@@ -466,6 +470,7 @@ impl Viewers {
             is_on_gpu: false,
             mark: None,
             cursor: None,
+            problem: None,
             typist: 0,
             drawings: Drawings::default(),
             board: Drawings::default(),
@@ -623,6 +628,9 @@ impl Viewers {
         let _ = messages.try_send(block.to_bytes().into());
         if let Some(cursor) = &list.cursor {
             let _ = messages.try_send(Arc::clone(cursor));
+        }
+        if list.problem.is_some() && member.who.access == Access::Owner {
+            let _ = messages.try_send(ToClient::Problem(list.problem).to_bytes().into());
         }
         if !list.monitors.is_empty() {
             let monitors = ToClient::Monitors(list.monitors.clone());
@@ -983,6 +991,23 @@ impl Viewers {
         let message: Arc<[u8]> = message.to_bytes().into();
         for viewer in &self.list().viewers {
             let _ = viewer.messages.try_send(Arc::clone(&message));
+        }
+    }
+
+    pub fn has_problem(&self) -> bool {
+        self.list().problem.is_some()
+    }
+
+    /// Guests can't do anything about it.
+    pub fn tell_problem(&self, problem: Option<Problem<'static>>) {
+        let mut list = self.list();
+        if list.problem == problem {
+            return;
+        }
+        list.problem = problem;
+        let owners = list.viewers.iter_mut();
+        for viewer in owners.filter(|viewer| viewer.member.who.access == Access::Owner) {
+            viewer.tell(&ToClient::Problem(problem));
         }
     }
 

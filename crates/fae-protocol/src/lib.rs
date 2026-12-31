@@ -1188,6 +1188,8 @@ pub enum ToClient<'a> {
     Report(&'a str),
     /// From the administrator.
     Announcement(&'a str),
+    /// Only for the owner. None once it is over.
+    Problem(Option<Problem<'a>>),
     /// Why a new desktop takes longer than usual.
     Waiting(&'a str),
     /// Whether the desktop is recorded now.
@@ -1243,6 +1245,15 @@ pub struct Load {
     pub processors: u16,
     /// An administrator wants no new desktops there.
     pub is_resting: bool,
+}
+
+/// With the computer that the desktop is on, and what someone can do about it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Problem<'a> {
+    pub title: &'a str,
+    pub text: &'a str,
+    /// For a terminal on the computer that the desktop is on.
+    pub command: &'a str,
 }
 
 /// Leads another device to the desktop, once.
@@ -1934,6 +1945,16 @@ impl Received {
             Which::Report(text) => ToClient::Report(text?.to_str()?),
             Which::Announcement(text) => ToClient::Announcement(text?.to_str()?),
             Which::Waiting(text) => ToClient::Waiting(text?.to_str()?),
+            Which::Problem(problem) => {
+                let problem = problem?;
+                let title = problem.get_title()?.to_str()?;
+                let problem = Problem {
+                    title,
+                    text: problem.get_text()?.to_str()?,
+                    command: problem.get_command()?.to_str()?,
+                };
+                ToClient::Problem((!title.is_empty()).then_some(problem))
+            }
             Which::Recording(now) => ToClient::Recording(Recording::read(now?)?),
             Which::Recordings(what) => {
                 return Ok(RecordingsTold::read(what?)?.map(ToClient::Recordings));
@@ -2518,6 +2539,9 @@ impl ToClient<'_> {
             | Self::BlockCapture(_) => 0,
             Self::App(app) => app.title.len() + app.icon.len(),
             Self::Code(code) => code.link.len() + code.squares.len(),
+            Self::Problem(problem) => problem.as_ref().map_or(0, |problem| {
+                problem.title.len() + problem.text.len() + problem.command.len()
+            }),
             Self::WantCamera(wanted) => wanted.app.len(),
             Self::CardCall(call) => call.bytes(),
             Self::KeyCall(call) => call.bytes(),
@@ -2652,6 +2676,14 @@ impl ToClient<'_> {
             Self::Report(text) => message.set_report(text),
             Self::Announcement(text) => message.set_announcement(text),
             Self::Waiting(text) => message.set_waiting(text),
+            Self::Problem(problem) => {
+                let mut to = message.init_problem();
+                if let Some(problem) = problem {
+                    to.set_title(problem.title);
+                    to.set_text(problem.text);
+                    to.set_command(problem.command);
+                }
+            }
             Self::Recording(ref now) => now.write(message.init_recording()),
             Self::Recordings(ref what) => what.write(message.init_recordings()),
             Self::OpenedDesktop(Spot {
@@ -3287,6 +3319,12 @@ mod tests {
             ToClient::Report("{}"),
             ToClient::Announcement("The server restarts at 18:00."),
             ToClient::Waiting("Another server is starting."),
+            ToClient::Problem(Some(Problem {
+                title: "Apps may not open",
+                text: "Linux is almost out of file watchers.",
+                command: "sudo true",
+            })),
+            ToClient::Problem(None),
             ToClient::Recording(Recording {
                 by: "Zoe".into(),
                 started: 1_766_600_000,

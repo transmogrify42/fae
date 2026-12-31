@@ -93,6 +93,17 @@ announcement.querySelector("button")!.addEventListener("click", () => {
   announcement.hidden = true;
   writing.focus();
 });
+const problem = document.querySelector<HTMLElement>("#problem")!;
+const command = problem.querySelector("pre")!;
+const copyCommand = problem.querySelector<HTMLButtonElement>(".copy")!;
+copyCommand.addEventListener("click", async () => {
+  await navigator.clipboard.writeText(command.textContent!);
+  copyCommand.textContent = "Copied";
+});
+problem.querySelector(".close-problem")!.addEventListener("click", () => {
+  problem.hidden = true;
+  writing.focus();
+});
 /** What the administrator wants people to read before they sign in. */
 const banner = document.querySelector("article");
 const form = new Form(document.querySelector<HTMLFormElement>("section > form")!);
@@ -902,6 +913,13 @@ function hear({ data }: MessageEvent<ToPage>): void {
       break;
     case "watched people":
       recordings.player.setPeople(data.people);
+      break;
+    case "problem":
+      problem.querySelector("h2")!.textContent = data.title;
+      problem.querySelector("p")!.textContent = data.text;
+      command.textContent = data.command;
+      copyCommand.textContent = "Copy";
+      problem.hidden = data.title === "";
       break;
     case "announcement":
       announcement.querySelector("p")!.textContent = data.text;

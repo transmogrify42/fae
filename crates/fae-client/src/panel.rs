@@ -18,7 +18,7 @@ use crate::people::{self, Offer, People, Wish};
 use crate::player;
 use crate::recordings::Recordings;
 use crate::security_keys::SecurityKeys;
-use crate::session::{Frame as Picture, Remote};
+use crate::session::{Frame as Picture, Remote, ServerProblem};
 #[cfg(target_os = "macos")]
 use crate::settings;
 use crate::settings::{ChatPlace, Choices, Page, Parts, Place, Settings};
@@ -156,6 +156,8 @@ pub struct Panel {
     notice: Option<(String, Instant)>,
     /// From the administrator. It stays until the person has read it.
     announcement: Option<String>,
+    problem: Option<ServerProblem>,
+    is_command_copied: bool,
     /// Where it was, for the next frame and the mouse.
     area: Rect,
 }
@@ -238,6 +240,8 @@ impl Panel {
             focuses: false,
             notice: None,
             announcement: None,
+            problem: None,
+            is_command_copied: false,
             area: Rect::NOTHING,
         }
     }
@@ -538,6 +542,13 @@ impl Panel {
         self.is_stale = true;
     }
 
+    /// Until it is over, or the person has read it.
+    pub fn set_problem(&mut self, problem: Option<ServerProblem>) {
+        self.problem = problem;
+        self.is_command_copied = false;
+        self.is_stale = true;
+    }
+
     pub fn tell(&mut self, notice: String) {
         self.notice = Some((notice, Instant::now() + NOTICE));
         self.is_stale = true;
@@ -834,6 +845,7 @@ impl Panel {
             || self.files.is_visible()
             || self.notice.is_some()
             || self.announcement.is_some()
+            || self.problem.is_some()
             || self.buttons() > 0
             || self.call.is_in()
             || self.choices.shows_numbers
@@ -1139,7 +1151,7 @@ impl Panel {
             if let Some(notice) = self.connecting.take_notice() {
                 self.tell(notice);
             }
-            if self.notice.is_some() || self.announcement.is_some() {
+            if self.notice.is_some() || self.announcement.is_some() || self.problem.is_some() {
                 let mut below = if self.shape().is_some() {
                     self.area.bottom()
                 } else if self.buttons() > 0 || self.call.is_in() {
@@ -1151,10 +1163,15 @@ impl Panel {
                 if let Some((notice, _)) = &self.notice {
                     below += draw_notice(&context, notice, below, free) + GAP;
                 }
-                if let Some(text) = &self.announcement
-                    && draw_announcement(&context, text, below, free)
+                // One after the other, because both can be high.
+                if let Some(text) = &self.announcement {
+                    if draw_announcement(&context, text, below, free) {
+                        self.announcement = None;
+                    }
+                } else if let Some(problem) = &self.problem
+                    && draw_problem(&context, problem, &mut self.is_command_copied, below, free)
                 {
-                    self.announcement = None;
+                    self.problem = None;
                 }
             }
         });
@@ -1582,6 +1599,49 @@ fn draw_announcement(context: &egui::Context, text: &str, top: f32, free: Rect) 
                 .inner
             })
             .inner
+    });
+    shown.inner
+}
+
+/// Returns whether the person has read it.
+fn draw_problem(
+    context: &egui::Context,
+    problem: &ServerProblem,
+    is_copied: &mut bool,
+    top: f32,
+    free: Rect,
+) -> bool {
+    let colors = Colors::of(context);
+    let area = Area::new(Id::unique("problem"))
+        .anchor(Align2::CENTER_TOP, vec2(0.0, top))
+        .constrain_to(free.with_min_y(0.0));
+    let shown = area.show(context, |ui| {
+        let frame = card(colors, 18).inner_margin(Margin::same(16));
+        let content = frame.show(ui, |ui| {
+            ui.set_max_width(400.0);
+            ui.label(egui::RichText::new(&problem.title).font(bold(15.0)));
+            let response = ui.label(&problem.text);
+            let label = format!("{}: {}", problem.title, problem.text);
+            response.widget_info(|| WidgetInfo::labeled(Role::Alert, true, &label));
+            let command = egui::RichText::new(&problem.command).monospace().size(13.0);
+            let field = egui::Frame::new().fill(colors.fill).corner_radius(8);
+            field.inner_margin(Margin::symmetric(10, 8)).show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                ui.add(egui::Label::new(command).wrap());
+            });
+            ui.add_space(8.0);
+            let buttons = egui::Layout::right_to_left(egui::Align::Min);
+            let buttons = ui.with_layout(buttons, |ui| {
+                let copy = if *is_copied { "Copied" } else { "Copy" };
+                if button(ui, copy, true, vec2(80.0, 32.0)).clicked() {
+                    ui.ctx().copy_text(problem.command.clone());
+                    *is_copied = true;
+                }
+                button(ui, "Close", false, vec2(80.0, 32.0)).clicked()
+            });
+            buttons.inner
+        });
+        content.inner
     });
     shown.inner
 }

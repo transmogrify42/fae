@@ -105,6 +105,8 @@ pub enum Event {
     Blocked(String),
     /// From the administrator.
     Announcement(String),
+    /// With the server. None once it is over.
+    Problem(Option<ServerProblem>),
     /// Whether the desktop is recorded now.
     Recording(Recording<'static>),
     /// Something about recordings, as `ToClient::Recordings` says it.
@@ -300,6 +302,15 @@ impl Frame {
             colors: Default::default(),
         })
     }
+}
+
+/// With the server, and what someone can do about it.
+#[derive(Debug)]
+pub struct ServerProblem {
+    pub title: String,
+    pub text: String,
+    /// For a terminal on the server.
+    pub command: String,
 }
 
 /// The mouse cursor, as RGBA rows. Color is not multiplied by alpha. Empty when hidden.
@@ -745,6 +756,13 @@ impl Session {
                 }
                 Ok(Some(ToClient::Announcement(text))) => {
                     on_event(Event::Announcement(text.to_owned()));
+                }
+                Ok(Some(ToClient::Problem(problem))) => {
+                    on_event(Event::Problem(problem.map(|problem| ServerProblem {
+                        title: problem.title.to_owned(),
+                        text: problem.text.to_owned(),
+                        command: problem.command.to_owned(),
+                    })));
                 }
                 Ok(Some(ToClient::Refused(reason))) => return End::Refused(reason.to_owned()),
                 Ok(Some(ToClient::Ended(reason))) => return End::Final(reason.to_owned()),

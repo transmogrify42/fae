@@ -2605,7 +2605,12 @@ export const ToClient_Which = {
 *
 */
   GO_TO: 61,
-  CLIPPINGS: 62
+  CLIPPINGS: 62,
+  /**
+* Only for the owner, at the start and whenever it changes.
+*
+*/
+  PROBLEM: 63
 } as const;
 export type ToClient_Which = (typeof ToClient_Which)[keyof typeof ToClient_Which];
 export class ToClient extends $.Struct {
@@ -2672,6 +2677,7 @@ export class ToClient extends $.Struct {
   static readonly SIGN = ToClient_Which.SIGN;
   static readonly GO_TO = ToClient_Which.GO_TO;
   static readonly CLIPPINGS = ToClient_Which.CLIPPINGS;
+  static readonly PROBLEM = ToClient_Which.PROBLEM;
   static readonly _capnp = {
     displayName: "ToClient",
     id: "81418efb0ce25dc8",
@@ -4052,10 +4058,77 @@ export class ToClient extends $.Struct {
     $.utils.setUint16(0, 62, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
+  _adoptProblem(value: $.Orphan<Problem>): void {
+    $.utils.setUint16(0, 63, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownProblem(): $.Orphan<Problem> {
+    return $.utils.disown(this.problem);
+  }
+  /**
+* Only for the owner, at the start and whenever it changes.
+*
+*/
+  get problem(): Problem {
+    $.utils.testWhich("problem", $.utils.getUint16(0, this), 63, this);
+    return $.utils.getStruct(0, Problem, this);
+  }
+  _hasProblem(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initProblem(): Problem {
+    $.utils.setUint16(0, 63, this);
+    return $.utils.initStructAt(0, Problem, this);
+  }
+  get _isProblem(): boolean {
+    return $.utils.getUint16(0, this) === 63;
+  }
+  set problem(value: Problem) {
+    $.utils.setUint16(0, 63, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
   toString(): string { return "ToClient_" + super.toString(); }
   which(): ToClient_Which {
     return $.utils.getUint16(0, this) as ToClient_Which;
   }
+}
+/**
+* With the computer that the desktop is on, and what someone can do about it.
+*
+*/
+export class Problem extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Problem",
+    id: "9ac1386c888ac2f6",
+    size: new $.ObjectSize(0, 3),
+  };
+  /**
+* Empty once it is over.
+*
+*/
+  get title(): string {
+    return $.utils.getText(0, this);
+  }
+  set title(value: string) {
+    $.utils.setText(0, value, this);
+  }
+  get text(): string {
+    return $.utils.getText(1, this);
+  }
+  set text(value: string) {
+    $.utils.setText(1, value, this);
+  }
+  /**
+* For a terminal there.
+*
+*/
+  get command(): string {
+    return $.utils.getText(2, this);
+  }
+  set command(value: string) {
+    $.utils.setText(2, value, this);
+  }
+  toString(): string { return "Problem_" + super.toString(); }
 }
 export class Sign extends $.Struct {
   static readonly _capnp = {

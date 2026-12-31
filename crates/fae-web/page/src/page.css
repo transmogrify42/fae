@@ -3464,8 +3464,8 @@ dialog {
   animation: arrive 300ms ease-out;
 }
 
-/* It stays until someone has read it. */
-#announcement {
+/* They stay until someone has read them. */
+#over :is(#announcement, #problem) {
   max-width: min(100%, 26rem);
   padding: 1rem;
   font-weight: 400;
@@ -3494,6 +3494,34 @@ dialog {
     color: var(--panel);
     background: var(--text);
     cursor: pointer;
+  }
+}
+
+#over #problem {
+  pre {
+    margin: 0 0 0.75rem;
+    padding: 0.5rem 0.625rem;
+    border-radius: 0.5rem;
+    font-size: 0.8125rem;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    user-select: text;
+    background: var(--fill);
+  }
+
+  footer {
+    display: flex;
+    gap: 0.5rem;
+    justify-content: flex-end;
+  }
+
+  button {
+    margin: 0;
+  }
+
+  .close-problem {
+    color: var(--text);
+    background: var(--fill);
   }
 }
 

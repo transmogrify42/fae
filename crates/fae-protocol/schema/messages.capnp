@@ -237,7 +237,15 @@ struct ToClient {
     sign @60 :Sign;
     goTo @61 :UInt16;          # Sign in at this port instead, on the same computer.
     clippings @62 :Clippings;
+    problem @63 :Problem;      # Only for the owner, at the start and whenever it changes.
   }
+}
+
+struct Problem {
+  # With the computer that the desktop is on, and what someone can do about it.
+  title @0 :Text;              # Empty once it is over.
+  text @1 :Text;
+  command @2 :Text;            # For a terminal there.
 }
 
 struct Sign {

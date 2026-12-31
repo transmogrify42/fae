@@ -2231,6 +2231,12 @@ impl App {
                 }
             }
             Event::Blocked(reason) => self.tell(reason),
+            Event::Problem(problem) => {
+                if let Some(shown) = &mut self.shown {
+                    shown.panel.set_problem(problem);
+                    shown.window.request_redraw();
+                }
+            }
             Event::Announcement(text) => {
                 if let Some(shown) = &mut self.shown {
                     shown.panel.announce(text);

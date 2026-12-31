@@ -507,6 +507,8 @@ export type ToPage =
   | { tells: "watched people"; people: Pick<Person, "number" | "name">[] }
   /** From the administrator. */
   | { tells: "announcement"; text: string }
+  /** With the server, for its owner. The title is empty once it is over. */
+  | { tells: "problem"; title: string; text: string; command: string }
   | { tells: "opened"; token: Uint8Array; spot: Spot }
   | { tells: "sign in at"; address: string }
   /** The person signs in at this port of the same computer instead. */

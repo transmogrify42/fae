@@ -785,6 +785,11 @@ async function connect(
       case ToClient.BLOCKED:
         tell({ tells: "blocked", reason: message.blocked });
         break;
+      case ToClient.PROBLEM: {
+        const { title, text, command } = message.problem;
+        tell({ tells: "problem", title, text, command });
+        break;
+      }
       case ToClient.ANNOUNCEMENT:
         tell({ tells: "announcement", text: message.announcement });
         break;

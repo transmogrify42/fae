@@ -169,6 +169,8 @@ async fn watch_settings(shared: Shared) {
         tokio::time::sleep(LOOK).await;
         viewers.update_typing();
         viewers.look_after_tapes();
+        #[cfg(target_os = "linux")]
+        viewers.tell_problem(super::linux::watchers::problem(viewers.has_problem()));
         agents.update(viewers, inputs);
         let (looking, uploads) = (viewers.clone(), Arc::clone(&shared.uploads));
         // The files can be on another computer that is slow or gone.
