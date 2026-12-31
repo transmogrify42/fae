@@ -2,7 +2,7 @@
 //! to run. Nothing of it touches the person's own files, or a GNOME that they run elsewhere.
 
 use super::gnome_session::{self, Presence};
-use super::nvidia_apps::put_fences;
+use super::nvidia_apps::{self, put_fences};
 use super::own_pipewire::{self, OwnPipeWire};
 use super::own_session::{OwnSession, copy_variables, need, wait_for};
 use super::own_systemd;
@@ -51,8 +51,9 @@ fn check_version(answer: &str) -> Result<u32> {
     Ok(version)
 }
 
-/// Whether the desktop will draw with NVIDIA's own driver. GNOME on Wayland chooses its GPU itself.
-fn draws_with_nvidia() -> bool {
+/// The GPU that the desktop will draw with, if that is with NVIDIA's own driver. GNOME on Wayland
+/// chooses it itself.
+fn nvidia_node() -> Option<PathBuf> {
     let files = std::fs::read_dir("/dev/dri")
         .into_iter()
         .flatten()
@@ -61,13 +62,12 @@ fn draws_with_nvidia() -> bool {
         .filter(|name| name.to_string_lossy().starts_with("renderD"))
         .collect();
     nodes.sort();
-    let Some(first) = nodes.first() else {
-        return false;
-    };
+    let first = nodes.first()?;
     let driver = Path::new("/sys/class/drm")
         .join(first)
         .join("device/driver");
-    std::fs::read_link(driver).is_ok_and(|driver| driver.ends_with("nvidia"))
+    let driver = std::fs::read_link(driver).ok()?;
+    (driver.ends_with("nvidia")).then(|| Path::new("/dev/dri").join(first))
 }
 
 /// GNOME's services that make sense without a monitor. The others are about the computer's power,
@@ -141,7 +141,7 @@ impl GnomeDesktop {
             .env("RUNNING_UNDER_GDM", "yes")
             // Some people set this for their own monitor. Without a monitor, GNOME then can't open the GPU.
             .env_remove("MUTTER_DEBUG_FORCE_KMS_MODE");
-        if draws_with_nvidia() {
+        if nvidia_node().is_some() {
             put_fences(&mut shell, &record.folder)?;
             // Older versions don't tell programs how NVIDIA lays out pictures, and Xwayland ends without it.
             // 40 and 41 only know the first name.
@@ -259,7 +259,15 @@ fn prepare(
         version,
     )?;
     write_mode(&data.join("gnome-shell/modes"), &wanted.shell_mode())?;
-    let others = std::env::var_os("XDG_DATA_DIRS").filter(|others| !others.is_empty());
+    if let Some(node) = nvidia_node() {
+        nvidia_apps::prepare_on_wayland(command, &record.folder, &node)?;
+    }
+    // With the browsers' entries, if there are some.
+    let mut set = command.get_envs();
+    let others = set.find_map(|(name, value)| value.filter(|_| name == "XDG_DATA_DIRS"));
+    let others = others.map(ToOwned::to_owned);
+    let others = others.or_else(|| std::env::var_os("XDG_DATA_DIRS"));
+    let others = others.filter(|others| !others.is_empty());
     let others = others.unwrap_or_else(|| "/usr/local/share:/usr/share".into());
     let all = [data].into_iter().chain(std::env::split_paths(&others));
     command.env("XDG_DATA_DIRS", std::env::join_paths(all)?);

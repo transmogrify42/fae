@@ -63,11 +63,7 @@ const BROWSERS: [&str; 10] = [
 /// Makes the apps that `command` starts work on the GPU with this render device. `folder`
 /// is the desktop's own.
 pub fn prepare(command: &mut Command, folder: &Path, render_node: &Path) -> Result<()> {
-    let folder = folder.join("nvidia");
-    // From the last desktop with this number.
-    let _ = fs::remove_dir_all(&folder);
-
-    fs::create_dir_all(&folder)?;
+    let folder = new_folder(folder)?;
     preload(command, &folder.join("pixmaps.so"), fae_xwayland::PIXMAPS)?;
 
     let settings = folder.join("settings");
@@ -75,7 +71,23 @@ pub fn prepare(command: &mut Command, folder: &Path, render_node: &Path) -> Resu
     fs::create_dir_all(&xfce)?;
     fs::write(xfce.join("xfwm4.xml"), XFWM4_SETTINGS)?;
     add_first(command, "XDG_CONFIG_DIRS", settings, "/etc/xdg")?;
+    prepare_browsers(command, &folder, render_node)
+}
 
+/// The same for GNOME on Wayland, where only browsers need something.
+pub fn prepare_on_wayland(command: &mut Command, folder: &Path, render_node: &Path) -> Result<()> {
+    prepare_browsers(command, &new_folder(folder)?, render_node)
+}
+
+fn new_folder(desktops: &Path) -> Result<PathBuf> {
+    let folder = desktops.join("nvidia");
+    // From the last desktop with this number.
+    let _ = fs::remove_dir_all(&folder);
+    fs::create_dir_all(&folder)?;
+    Ok(folder)
+}
+
+fn prepare_browsers(command: &mut Command, folder: &Path, render_node: &Path) -> Result<()> {
     let programs = folder.join("programs");
     let menu = folder.join("menu");
     if add_browsers(&programs, &menu, &folder.join("video"), render_node)? {
@@ -166,11 +178,12 @@ fn start_script(program: &Path, video: &Path, render_node: &Path, fae: &Path) ->
     format!(
         "#!/bin/sh\n\
          # Made by Fae, so that this browser decodes video on the GPU.\n\
-         {fae} {CHECK} 2>/dev/null || exec {program} \"$@\"\n\
+         # On X11 that only works where windows can't be see-through.\n\
+         [ -n \"$WAYLAND_DISPLAY\" ] || {fae} {CHECK} 2>/dev/null || exec {program} \"$@\"\n\
          export LD_LIBRARY_PATH={video}${{LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}}\n\
          export LIBVA_DRIVERS_PATH={video} LIBVA_DRIVER_NAME=nvidia\n\
          exec {program} --enable-features=VaapiOnNvidiaGPUs --use-angle=gl-egl \\\n    \
-         --render-node-override={node} \"$@\"\n"
+         --ozone-platform-hint=auto --render-node-override={node} \"$@\"\n"
     )
 }
 
@@ -239,22 +252,25 @@ mod tests {
         )
         .unwrap();
         fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
-        let run = |check: &str| {
+        let run = |check: &str, wayland: &str| {
             let node = Path::new("/dev/dri/renderD128");
             let script = start_script(&program, &folder, node, Path::new(check));
             let output = Command::new("sh")
                 .args(["-c", &script, "sh", "a page", "--more"])
                 .env_remove("LIBVA_DRIVERS_PATH")
+                .env("WAYLAND_DISPLAY", wayland)
                 .output()
                 .unwrap();
             String::from_utf8(output.stdout).unwrap()
         };
-        let [solid, see_through] = ["true", "false"].map(run);
+        let [solid, see_through] = ["true", "false"].map(|check| run(check, ""));
+        let on_wayland = run("false", "wayland-1002");
         fs::remove_dir_all(&folder).unwrap();
         let lines: Vec<&str> = solid.lines().collect();
         assert_eq!(lines[0], folder.to_string_lossy(), "{solid}");
         assert!(lines.contains(&"--render-node-override=/dev/dri/renderD128"));
         assert_eq!(lines[lines.len() - 2..], ["a page", "--more"]);
         assert_eq!(see_through, "\na page\n--more\n");
+        assert_eq!(on_wayland, solid);
     }
 }

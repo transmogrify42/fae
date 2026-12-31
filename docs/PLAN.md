@@ -721,6 +721,10 @@ All phases are in the first release. Each ends only when its tests pass.
   then has WebGL and H.264 decoding on the GPU in Xfce. Where the window manager lets windows
   be see-through, such as in GNOME, video is decoded on the CPU, because Chrome would lose the
   GPU otherwise. VP9 is decoded on the CPU everywhere.
+- Tested on an RTX 3060: in GNOME on Wayland, Chrome 159 decodes video on the GPU too, and keeps WebGPU and WebGL there. With a
+  1080p60 video, all of Chrome uses this much of one CPU, before and now: H.264 36% and 15%, VP9 58% and 11%, AV1 45% and 17%.
+  The pictures are the same. A Chrome told to use X11 there decodes on the CPU as before. Not tested: other browsers, two GPUs,
+  and Chrome before 140, which Fae asks to use Wayland.
 - Build: a CPU encoder first, using x264 and splitting each frame across cores. It works
   on every computer.
 - Tested on a T4: NVENC. The picture stays on the GPU from drawing to
