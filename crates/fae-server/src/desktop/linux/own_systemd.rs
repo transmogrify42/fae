@@ -111,7 +111,10 @@ fn write_units(folder: &Path, persons: &Path) -> Result<()> {
     let desktop = "[Unit]\nBindsTo=graphical-session.target\n";
     std::fs::write(folder.join(DESKTOP), desktop)?;
     // Only systemd itself needs a folder of its own. Snaps expect everything else in the usual one.
-    let usual = format!("Environment=XDG_RUNTIME_DIR={}\n", persons.display());
+    let own_folder = format!("Environment=XDG_RUNTIME_DIR={}\n", persons.display());
+    // systemd forgets this from its start. Without it, GNOME has no windows for choosing files and
+    // folders, for printing and for sharing the screen.
+    let usual = own_folder + "Environment=XDG_SESSION_TYPE=wayland\n";
     for (kind, name, more) in [
         ("service", "Service", usual.as_str()),
         ("scope", "Scope", ""),
@@ -156,6 +159,7 @@ mod tests {
         }
         let service = std::fs::read_to_string(folder.join("service.d/fae.conf")).unwrap();
         assert!(service.contains("XDG_RUNTIME_DIR=/run/user/7\n"));
+        assert!(service.contains("XDG_SESSION_TYPE=wayland\n"));
         std::fs::remove_dir_all(folder).unwrap();
     }
 }

@@ -43,6 +43,7 @@ license-file = ["../../LICENSE", "0"]
 assets = [
   ["target/release/fae", "usr/bin/", "755"],
   ["../../packaging/linux/fae.desktop", "usr/share/applications/", "644"],
+  ["../../packaging/linux/10-fae.conf", "usr/lib/sysctl.d/", "644"],
   ["../../packaging/fae.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
   ["../../THIRD-PARTY.md", "usr/share/doc/fae/", "644"],
   ["target/release/licenses.txt.gz", "usr/share/doc/fae/", "644"],
@@ -56,11 +57,12 @@ summary = "Virtual desktops, in an app or a browser"
 url = "https://github.com/transmogrify42/fae"
 auto-req = "no"
 # An update restarts the service if it is set up here. Desktops keep running, also after removing it.
-post_install_script = "if [ -f /etc/systemd/system/fae.service ]; then /usr/bin/fae service setup >/dev/null; fi"
+post_install_script = "sysctl -q -p /usr/lib/sysctl.d/10-fae.conf 2>/dev/null || true; if [ -f /etc/systemd/system/fae.service ]; then /usr/bin/fae service setup >/dev/null; fi"
 pre_uninstall_script = "if [ \"$1\" = 0 ] && [ -f /etc/systemd/system/fae.service ]; then /usr/bin/fae service remove >/dev/null; fi"
 assets = [
   { source = "target/release/fae", dest = "/usr/bin/fae", mode = "755" },
   { source = "packaging/linux/fae.desktop", dest = "/usr/share/applications/fae.desktop", mode = "644" },
+  { source = "packaging/linux/10-fae.conf", dest = "/usr/lib/sysctl.d/10-fae.conf", mode = "644" },
   { source = "packaging/fae.svg", dest = "/usr/share/icons/hicolor/scalable/apps/fae.svg", mode = "644" },
   { source = "LICENSE", dest = "/usr/share/licenses/fae/LICENSE", mode = "644", doc = true },
   { source = "THIRD-PARTY.md", dest = "/usr/share/doc/fae/THIRD-PARTY.md", mode = "644", doc = true },

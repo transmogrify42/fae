@@ -119,7 +119,10 @@ impl Seen {
                 }
                 Event::Cursor(cursor) => {
                     self.cursors += 1;
-                    println!("cursor {}x{}", cursor.width, cursor.height);
+                    let sum = cursor.pixels.iter().fold(0u32, |sum, byte| {
+                        sum.wrapping_mul(31).wrapping_add(u32::from(*byte))
+                    });
+                    println!("cursor {}x{} {sum:08x}", cursor.width, cursor.height);
                 }
                 Event::People(people) => {
                     let show = |p: &Person| {
