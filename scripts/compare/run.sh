@@ -49,7 +49,7 @@ fresh() { # A new container, because some products don't start well a second tim
     sleep 3
 }
 one() { # PRODUCT WHAT LINK...: in one session
-    local p=$1 base=${1%-plain} plain= work=$2 what=${2#gpu} crf=20 options=$SELKIES link url times seconds keys k sent since data m
+    local p=$1 base=${1%-plain} plain= work=$2 what=${2#gpu} crf=20 options=$SELKIES link url times seconds keys k sent since data m said
     shift 2
     # The same quality for all where the link has room for it. Selkies sends less by default, and its text is smeared while it
     # moves. On the other links, everything adapts as it does on its own.
@@ -66,7 +66,16 @@ one() { # PRODUCT WHAT LINK...: in one session
         [ $link = bad ] && times=1 seconds=60 keys=150
         case $link in [0-9]*) times=1 seconds=10 keys=30 ;; esac
         for k in $(seq $times); do
-            [ $what != video ] && [ -n "$played" ] || b timeout 60 bash /usr/local/bin/desk.sh play $work 2>/dev/null
+            if [ $what = video ] || [ -z "$played" ]; then
+                said=$(b timeout 60 bash /usr/local/bin/desk.sh play $work 2>/dev/null)
+                # GNOME crashes in some sessions with VirtualGL. Another one is measured then, and this line counts the broken ones.
+                if [[ $said = *"numbers are wrong"* ]]; then
+                    say "# $p, $work: broken session. $said"
+                    played=; broken=$((broken + 1))
+                    [ $broken -ge 5 ] || one $p $work "$@"
+                    return
+                fi
+            fi
             played=1
             [ $what = letter ] && { v xdotool mousemove 960 700 click 1; sleep 1; }
             if [ $link != good ]; then
@@ -103,6 +112,7 @@ others=${others/bandwidth/$bandwidth}
 others=${others/delay/$delay}
 for p in $2; do
     for what in $3; do
+        broken=0
         [[ $links = *" good "* ]] && one $p $what good
         [ -n "${others// /}" ] && one $p $what $others
     done
