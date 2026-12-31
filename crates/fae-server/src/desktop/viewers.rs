@@ -270,6 +270,8 @@ struct Sent {
     bytes: usize,
     /// Nothing else was on its way.
     alone: bool,
+    /// It is the first large one for a while, so nobody knows whether the connection is still as fast.
+    is_trial: bool,
     at: Instant,
 }
 
@@ -290,6 +292,7 @@ impl Viewer {
         let oldest = self.on_the_way.front();
         self.pace.is_ready(now)
             && oldest.is_none_or(|sent| !self.rate.is_late(now.duration_since(sent.at)))
+            && !self.on_the_way.iter().any(|sent| sent.is_trial)
     }
 
     fn kilobits_per_second(&self) -> u32 {
@@ -835,6 +838,7 @@ impl Viewers {
                 number,
                 bytes: message.len(),
                 alone,
+                is_trial: viewer.rate.is_trial(message.len(), now),
                 at: now,
             });
             viewer.messages.try_send(Arc::clone(message)).is_ok()
