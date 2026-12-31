@@ -15,6 +15,8 @@ WANTED = {
 }
 LOAD = [('Mbit/s', r'([\d.]+) Mbit/s'), ('server CPU %', r'server cpu (\d+)'), ('viewer CPU %', r'viewer cpu (\d+)'),
         ('server MB', r'server cpu \d+% mem (\d+)'), ('viewer MB', r'viewer cpu \d+% mem (\d+)')]
+WANTED['calc'] = WANTED['web']
+WANTED['click'] = WANTED['move'] = WANTED['menu'] = WANTED['letter']
 def interval(values):
     n = len(values)
     mean = sum(values) / n
