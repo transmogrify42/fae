@@ -541,6 +541,7 @@ function offerTools(): void {
   // It keeps its place, so that the tools don't move while someone draws.
   clearing.pen.disabled = !surface().canClear(isOwner, you);
   clearing.pen.textContent = isSure === undefined ? "Clear" : "Clear everything?";
+  clearing.pen.classList.toggle("sure", isSure !== undefined);
   island.find<HTMLButtonElement>("#undo").disabled = !surface().hasLines(you);
   island.find("#save").hidden = !board.isOpen;
   document

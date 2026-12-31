@@ -5,7 +5,7 @@ use crate::overlay::{AROUND, Overlay, View, line_height, measure};
 use crate::people::People;
 use crate::picture::Area;
 use crate::session::Remote;
-use crate::ui::{Colors, Icon, bold, button, color_of, opaque, pressed, ring};
+use crate::ui::{Colors, Icon, bold, button, color_of, danger_button, opaque, pressed, ring};
 use egui::text::{LayoutJob, TextFormat};
 use egui::{
     Frame, Id, Key, KeyboardShortcut, Margin, Modifiers, Pos2, Role, Sense, Stroke, TextEdit, Ui,
@@ -728,11 +728,11 @@ impl Pen {
         // It always has its place, so that the tools don't move while someone draws.
         let can_clear = self.surface().can_clear(self.is_owner, self.you);
         let clear = ui.add_enabled_ui(can_clear, |ui| {
-            let label = match self.sure_until {
-                Some(_) => "Clear everything?",
-                None => "Clear",
-            };
-            button(ui, label, false, vec2(0.0, 32.0)).clicked()
+            let size = vec2(0.0, 32.0);
+            match self.sure_until {
+                Some(_) => danger_button(ui, "Clear everything?", size).clicked(),
+                None => button(ui, "Clear", false, size).clicked(),
+            }
         });
         if clear.inner {
             // Nothing brings back what others have drawn on the whiteboard.

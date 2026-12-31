@@ -941,6 +941,15 @@ button.device.recorded {
   display: none !important;
 }
 
+#island > #pen .sure {
+  color: var(--panel);
+  background: light-dark(#b42318, #ff9a8f);
+
+  &:hover {
+    background: light-dark(#94190f, #ffb3ab);
+  }
+}
+
 #island > #pen button:disabled {
   opacity: 0.35;
   cursor: default;
