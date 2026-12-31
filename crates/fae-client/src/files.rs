@@ -477,7 +477,7 @@ impl Files {
             State::Waiting => "Waiting".into(),
             State::Going if transfer.is_upload => much("Uploading"),
             State::Going => much("Downloading"),
-            State::Making(percent) => format!("Making the video, {percent}%"),
+            State::Making(percent) => format!("Exporting, {percent}%"),
             State::Paused => much("Paused"),
             State::Done(_) if transfer.is_print => "Ready to print".into(),
             State::Done(folder) if transfer.is_upload => {

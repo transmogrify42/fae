@@ -386,7 +386,7 @@ export class Files {
         return "Waiting";
       case "going":
         if (percent !== undefined) {
-          return `Making the video, ${percent}%`;
+          return `Exporting, ${percent}%`;
         }
         return `${isUpload ? "Uploading" : "Downloading"}, ${size(bytes)} of ${size(all)}`;
       case "paused":
