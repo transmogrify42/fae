@@ -2777,6 +2777,8 @@ Results so far:
     two cores. `--vo=x11 --video-sync=audio` draws 60 frames per second with every product. It uses shared memory only if the display's
     number is below 10, so the test gives each display a low number as well. Without that, Fae's and Sunshine's desktops got each
     picture in 32 strips, and GNOME drew it again.
+- [ ] When all tests with the GPU are done, the same tests with the same five products on the CPU only. Before they start, check
+  the settings that each project recommends for computers without a GPU.
 - [ ] After that, the same tests with Sunshine on a GPU, with its key delay, its fork Apollo,
   RustDesk and Parsec. Check first which of them can share a Linux desktop without an account.
 - [ ] Later: H.265, which needs less data than H.264, on GPUs that have it and in viewers that can
