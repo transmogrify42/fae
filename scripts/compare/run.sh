@@ -4,6 +4,7 @@
 #   scripts/compare/run.sh cpu|gpu "app fae selkies kasm tiger" "video scroll letter" ["good bad bandwidth delay"]
 #
 # In "video", mpv hands each picture over through the main memory. In "gpuvideo", it draws them with OpenGL, as players usually do.
+# "scroll" is a document in LibreOffice, and "web" a long page in Chrome.
 # The link "good" has no limits. "bad" goes wrong every few seconds, see link.sh, and lasts a minute for each test. "bandwidth"
 # goes from 250 kbit/s to 100 Mbit/s with a round trip of 40 ms, and "delay" from 5 to 400 ms with 20 Mbit/s.
 # "app" is Fae's app, and "fae" is Fae in Chrome. "selkies-plain", "kasm-plain" and "tiger-plain" go
@@ -17,7 +18,7 @@ flock --nonblock 9 || { echo "It is running already"; exit 1; }
 v() { env -u WAYLAND_DISPLAY -u XAUTHORITY DISPLAY=:98 "$@"; }
 played=
 b() { docker exec -u ubuntu $name env -i HOME=/home/ubuntu USER=ubuntu LANG=C.UTF-8 PATH=/tests/bin:/usr/bin:/bin "$@" </dev/null; }
-root() { docker exec $name bash /usr/local/bin/"$@"; }
+root() { docker exec -u root $name bash /usr/local/bin/"$@"; }
 bytes() { docker exec $name cat /sys/class/net/eth0/statistics/tx_bytes; }
 bandwidth="250k 500k 1m 2m 5m 10m 20m 50m 100m"
 delay="5ms 10ms 20ms 40ms 80ms 150ms 250ms 400ms"
@@ -26,7 +27,7 @@ docker image inspect $name >/dev/null 2>&1 || docker build -t $name --build-arg 
 gpu=
 [ "$mode" = gpu ] && gpu="--gpus all -e NVIDIA_DRIVER_CAPABILITIES=all"
 trap 'bash $here/view.sh; for p in $(pgrep -u $(id -u) -f "^Xvfb :98 "); do kill $p; done; docker rm -f $name >/dev/null 2>&1' EXIT
-fresh() { # A new container, because some products don't start well a second time.
+fresh() { # PRODUCT PLAIN: A new container, because some products don't start well a second time.
     docker rm -f $name >/dev/null 2>&1
     # GNOME needs systemd, which needs this much in a container. Without the last file, it announces all devices of this computer
     # again when it starts, to every desktop that runs here.
@@ -45,18 +46,23 @@ fresh() { # A new container, because some products don't start well a second tim
         root gpu.sh
     fi
     for i in $(seq 40); do docker exec $name loginctl enable-linger ubuntu 2>/dev/null && break; sleep .5; done
-    docker exec $name bash -c 'for p in /tests/bin/*.deb; do [ -e "$p" ] && apt-get install -y -q "$p" >/dev/null 2>&1; done'
+    # Only what this product needs.
+    local package needed=
+    [ $1 = kasm ] && needed=kasmvncserver
+    [ "$mode" = gpu ] && [ -z "$2" ] && [[ " selkies kasm tiger " = *" $1 "* ]] && needed="$needed virtualgl"
+    for package in $needed; do docker exec $name bash -c "apt-get install -y -q /tests/bin/$package.deb >/dev/null 2>&1"; done
     sleep 3
 }
 one() { # PRODUCT WHAT LINK...: in one session
     local p=$1 base=${1%-plain} plain= work=$2 what=${2#gpu} crf=20 options=$SELKIES link url times seconds keys k sent since data m said
+    [ $what = web ] && what=scroll
     shift 2
     # The same quality for all where the link has room for it. Selkies sends less by default, and its text is smeared while it
     # moves. On the other links, everything adapts as it does on its own.
     [ $what = scroll ] && crf=14
     [ $1 = good ] && options="--rate-control-mode=crf --video-crf=$crf-$crf $SELKIES"
     [ $p = $base ] || plain=1
-    fresh
+    fresh $base $plain
     b env SELKIES="$options" KASM="$KASM" PLAIN=$plain timeout 60 bash /usr/local/bin/desk.sh start ${base/app/fae} $mode >$T/desk.log 2>&1
     say "# $p, $work: $(grep -a "OpenGL renderer" $T/desk.log || echo "no OpenGL")"
     url=$(b cat /home/ubuntu/$([ $p = app ] && echo link-app || echo link) 2>/dev/null | sed "s,//[^:/]*:,//$address:,")
@@ -72,7 +78,7 @@ one() { # PRODUCT WHAT LINK...: in one session
                 if [[ $said = *"numbers are wrong"* ]]; then
                     say "# $p, $work: broken session. $said"
                     played=; broken=$((broken + 1))
-                    [ $broken -ge 5 ] || one $p $work "$@"
+                    [ $broken -ge ${TRIES:-1} ] || one $p $work "$@"
                     return
                 fi
             fi
@@ -80,7 +86,7 @@ one() { # PRODUCT WHAT LINK...: in one session
             [ $what = letter ] && { v xdotool mousemove 960 700 click 1; sleep 1; }
             if [ $link != good ]; then
                 root link.sh check || return
-                if [ $link = bad ]; then docker exec -d $name bash /usr/local/bin/link.sh bad; else root link.sh $link; sleep 6; fi
+                if [ $link = bad ]; then docker exec -d -u root $name bash /usr/local/bin/link.sh bad; else root link.sh $link; sleep 6; fi
             fi
             # From the top each time. Otherwise the text ends after a few times, and nothing moves.
             # At the viewer, as a person does. GNOME on Wayland also ignores a wheel that a program in the desktop turns.

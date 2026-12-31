@@ -9,6 +9,7 @@ WANTED = {
     'video': [('fps', r'\bfps ([\d.]+)'), ('hitches/s', r'hitches_per_s ([\d.]+)'), ('frozen s', r'frozen_s ([\d.]+)')],
     'gpuvideo': [('fps', r'\bfps ([\d.]+)'), ('hitches/s', r'hitches_per_s ([\d.]+)'), ('frozen s', r'frozen_s ([\d.]+)')],
     'scroll': [('fps', r'\bfps ([\d.]+)'), ('frozen s', r'frozen_s ([\d.]+)')],
+    'web': [('fps', r'\bfps ([\d.]+)'), ('frozen s', r'frozen_s ([\d.]+)')],
     'quality': [('light dB', r'\blight ([\d.]+)'), ('colors dB', r'all colors ([\d.]+)')],
     'letter': [('median ms', r'\bmedian ([\d.]+)'), ('p90 ms', r'\bp90 ([\d.]+)'), ('p99 ms', r'\bp99 ([\d.]+)'), ('lost keys', r'\blost (\d+)')],
 }

@@ -1,5 +1,5 @@
 #!/bin/bash
-# desk.sh start fae|selkies|kasm|tiger cpu|gpu; desk.sh play video|gpuvideo|scroll|letter: runs in the container, as the person
+# desk.sh start fae|selkies|kasm|tiger cpu|gpu; desk.sh play video|gpuvideo|scroll|web|letter: runs in the container, as the person
 # who owns the virtual desktop. Every product gets the same GNOME.
 B=/tests; export PATH=$B/bin:/usr/bin:/bin XDG_RUNTIME_DIR=/run/user/$(id -u) DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus; cd; mkdir -p ~/.vnc
 size=${SIZE:-1920x1080}
@@ -26,7 +26,7 @@ start)
      (setsid $soft selkies session --session "${v}bash $HOME/desktop.sh" --host --public --https-port 8444 --enable-basic-auth=false $SELKIES > ~/x.log 2>&1 &) ;;
   esac; wait_shell; into; echo "display $DISPLAY"; gsettings set org.gnome.desktop.screensaver lock-enabled false; gsettings set org.gnome.desktop.session idle-delay 0; glxinfo 2>/dev/null | grep "OpenGL renderer" ;;
 play)
-  into; pkill -u $USER -x mpv; pkill -u $USER -f letter.py; pkill -u $USER soffice.bin; sleep .5
+  into; pkill -u $USER -x mpv; pkill -u $USER -f letter.py; pkill -u $USER soffice.bin; pkill -u $USER -x chrome; sleep .5
   case $2 in
   gpuvideo) (setsid mpv --fs --loop --no-audio --no-osc --osd-level=0 --vo=gpu $B/video.mp4 > ~/mpv.log 2>&1 &) ;;
   video) # mpv takes a display above :9 for a remote one, and then sends each picture in strips. So the display gets a low number too.
@@ -35,6 +35,8 @@ play)
        if [ -n "$XAUTHORITY" ]; then C=$(xauth -f $XAUTHORITY nlist | awk '{print $NF; exit}'); rm -f ~/low.auth; [ -n "$C" ] && xauth -f ~/low.auth add :$L . $C 2>/dev/null && export XAUTHORITY=$HOME/low.auth; fi
        export DISPLAY=:$L; fi
      (setsid mpv --fs --loop --no-audio --no-osc --osd-level=0 ${VO:---vo=x11 --video-sync=audio} $B/video.mp4 > ~/mpv.log 2>&1 &) ;;
+  web) (setsid google-chrome --no-first-run --no-default-browser-check --password-store=basic --start-maximized file://$B/long.html > ~/web.log 2>&1 &)
+     sleep 5; xdotool mousemove 900 700 ;;
   letter) (setsid /usr/bin/python3 $B/letter.py > ~/letter.log 2>&1 &) ;;
   scroll) (setsid soffice --norestore --nologo --writer $B/report.odt > ~/office.log 2>&1 &)
      for i in $(seq 60); do W=$(xdotool search --onlyvisible --name "report.*Writer" 2>/dev/null | tail -1); [ -n "$W" ] && break; sleep .5; done; sleep 3

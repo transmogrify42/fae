@@ -192,6 +192,7 @@ its own viewer on the same computer, over a test screen that nobody sees. It nee
 |---|---|
 | `video` | A film at 60 frames per second: frames, stutters, freezes, and how close the picture is to the film |
 | `scroll` | A long LibreOffice document that never stops: frames and freezes |
+| `web` | A long page in Chrome that never stops: the same. The rounds use this one, because GNOME on X11 with NVIDIA usually crashes in the others when LibreOffice opens |
 | `letter` | From pressing a key until the screen changes: mean, spread, median, p10, p90, p99, the first key and lost keys |
 
 Every line also has the data, the CPU and memory of server and viewer, and the GPU.
@@ -206,7 +207,7 @@ Every line also has the data, the CPU and memory of server and viewer, and the G
 One run says little, because everything it repeats happens in one session. `rounds.sh` starts every product anew for each round, in
 random order, and `stats.py` shows the mean, its 95% interval and the ratio to Selkies in the same rounds:
 
-    scripts/compare/rounds.sh 8 gpu "app fae selkies-plain kasm-plain tiger-plain" "video scroll letter" good
+    scripts/compare/rounds.sh 8 gpu "app fae selkies-plain kasm-plain tiger-plain" "video web letter"
     scripts/compare/stats.py ~/fae-tests/compare.txt selkies-plain
 
 - A round is one sample. If rounds differ by 10%, as they did without a GPU, a real difference of 20% is found in 87 of 100 cases with

@@ -10,4 +10,7 @@ RUN apt-get update -q && apt-get install -y -q systemd systemd-sysv dbus-user-se
 RUN systemctl mask systemd-udevd gdm3 systemd-networkd-wait-online || true
 # Selkies takes its certificate from ssl-cert. Fae needs the others for GNOME on Wayland.
 RUN apt-get update -q && apt-get install -y -q ssl-cert pipewire wireplumber && apt-get clean && usermod -aG ssl-cert ubuntu
+# For scrolling a web page.
+RUN curl -fsSLo /tmp/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb && apt-get update -q && \
+    apt-get install -y -q /tmp/chrome.deb && rm /tmp/chrome.deb && apt-get clean
 CMD ["/sbin/init"]
