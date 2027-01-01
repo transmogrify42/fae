@@ -108,8 +108,13 @@ impl Exact {
         self.is_unsent.fill(false);
     }
 
-    /// Makes strips of all blocks that have changed since the viewers got a picture.
-    pub fn changes(&mut self, pixels: &[u8]) -> Result<Vec<Strip<'static>>, String> {
+    /// Makes strips of all blocks that have changed since the viewers got a picture. None if they have more bytes
+    /// than this.
+    pub fn changes(
+        &mut self,
+        pixels: &[u8],
+        largest: usize,
+    ) -> Result<Option<Vec<Strip<'static>>>, String> {
         let width = self.width;
         let rows = pixels.chunks(width * 4 * SIDE);
         let rows = (0..).zip(rows.zip(self.is_unsent.chunks_exact(self.across)));
@@ -135,12 +140,17 @@ impl Exact {
                 .map(|thread| thread.join().expect("packing doesn't panic"));
             parts.collect::<Result<Vec<_>, _>>()
         })?;
+        let strips = strips.concat();
+        let bytes: usize = strips.iter().map(|strip| strip.pixels.len()).sum();
+        if bytes > largest {
+            return Ok(None);
+        }
         for (is_exact, is_unsent) in self.is_exact.iter_mut().zip(&self.is_unsent) {
             *is_exact |= is_unsent;
         }
         self.count();
         self.sent();
-        Ok(strips.concat())
+        Ok(Some(strips))
     }
 
     /// Whether there are blocks that have stopped while others still move, and that the viewers don't
@@ -271,7 +281,9 @@ mod tests {
         exact.load(&changed(23));
         exact.load(&changed(293));
         assert_eq!(exact.unsent(), 2);
-        let strips = exact.changes(&picture).unwrap();
+        assert!(exact.changes(&picture, 1).unwrap().is_none());
+        assert_eq!(exact.unsent(), 2);
+        let strips = exact.changes(&picture, usize::MAX).unwrap().unwrap();
         assert_eq!(blocks(&strips), [(1, vec![2, 1]), (13, vec![20, 1])]);
         assert_eq!((exact.unsent(), exact.has_rested()), (0, false));
 

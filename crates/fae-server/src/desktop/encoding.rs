@@ -370,7 +370,7 @@ impl Work {
         let Some(largest) = self.share.next(rate, next.most, still, now) else {
             return;
         };
-        match (self.encoder.as_mut()).map(|encoder| encoder.suit(still)) {
+        match (self.encoder.as_mut()).map(|encoder| encoder.suit(next.carries)) {
             Some(Ok(is_new)) => self.is_new |= is_new,
             Some(Err(reason)) => return self.give_up(&reason),
             None => {}
@@ -385,10 +385,12 @@ impl Work {
         };
         self.share
             .sent(sent.unwrap_or(0), encoder.quantizer(), rate, now);
-        self.rows = encoder.rows();
         if encoder.was_small() {
             (self.is_finished, self.sharp_rows, self.bytes_per_row) = before;
         }
+        let color = self.send(false, Encoder::follow);
+        self.share.sent_still(color.unwrap_or(0));
+        self.rows = self.encoder.as_ref().map_or(0, Encoder::rows);
     }
 
     /// Improves the next strip of the last picture, first in the video, and then with the

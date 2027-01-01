@@ -346,6 +346,9 @@ pub struct Encoder {
     only_data: bool,
     /// `settle` has asked for the next frame.
     settled: bool,
+    /// The details of the color are worth sending, with about this many bytes. Making them takes as long as the
+    /// picture, which doesn't wait for them.
+    color_to_follow: Option<usize>,
     /// The last frame had only the original pixels of what has changed.
     was_small: bool,
     /// The last details have been improved, so that only the picture's own rows need it.
@@ -361,10 +364,8 @@ pub struct Encoder {
 /// The original pixels of up to so many blocks are sent instead of a video. They take less time than
 /// encoding all of it, and usually no more than 100 kB.
 const FEW: usize = 512;
-/// Slower connections get fewer: no more than fit into this part of what may be sent now, with about so
-/// many bytes for each. A letter fits everywhere.
+/// On slower connections, they also have to fit into this part of what may be sent now. A letter fits everywhere.
 const PART: usize = 4;
-const BYTES_PER_BLOCK: usize = 512;
 /// A video goes on as one for so long, even if some of its pictures have few changes.
 const STILL_A_VIDEO: Duration = Duration::from_millis(250);
 
@@ -411,6 +412,7 @@ impl Encoder {
             exact: Exact::new(size),
             only_data: false,
             settled: false,
+            color_to_follow: None,
             was_small: false,
             details_are_sharp: false,
             last_video: None,
@@ -500,25 +502,25 @@ impl Encoder {
     ) -> Result<Video<'_>, String> {
         self.only_data = only_data;
         let is_fast = self.connection_now == Connection::Fast;
-        let few = if is_fast {
-            FEW
-        } else {
-            FEW.min(largest / PART / BYTES_PER_BLOCK)
-        };
         let unsent = self.exact.unsent();
-        if unsent > few {
+        if unsent > FEW {
             self.last_video = Some(now);
         }
         let was_video = (self.last_video).is_some_and(|last| now < last + STILL_A_VIDEO);
-        self.was_small = !whole && !only_data && !was_video && unsent > 0;
-        if self.was_small {
-            let strips = self.exact.changes(&self.data.converted()?.pixels)?;
-            return Ok(Video {
-                coarse: &self.details.coarse,
-                strips,
-                exact: &self.exact.counts,
-                ..Default::default()
-            });
+        self.was_small = false;
+        self.color_to_follow = None;
+        if !whole && !only_data && !was_video && unsent > 0 {
+            let most = if is_fast { usize::MAX } else { largest / PART };
+            if let Some(strips) = (self.exact).changes(&self.data.converted()?.pixels, most)? {
+                self.was_small = true;
+                return Ok(Video {
+                    coarse: &self.details.coarse,
+                    strips,
+                    exact: &self.exact.counts,
+                    ..Default::default()
+                });
+            }
+            self.last_video = Some(now);
         }
         self.exact.sent();
         if only_data {
@@ -531,34 +533,32 @@ impl Encoder {
             self.details.settle();
             self.exact.forget();
         }
-        let Some(color_encoder) = &mut self.color else {
+        if self.color.is_none() {
             return Ok(Video {
                 data: self.data.show(whole, largest)?,
                 exact: &self.exact.counts,
                 ..Default::default()
             });
-        };
-        let is_due =
-            std::mem::take(&mut self.settled) || !is_fast && self.details.is_due(now) || whole;
-        let has_color = is_due && self.details.show(self.data.converted()?.details()?);
+        }
         // Usually far less than this is needed for either.
         let for_color = largest / 8;
         let mut strips = Vec::new();
         if is_fast && self.exact.has_rested() {
             strips = (self.exact).rest(&self.data.converted()?.pixels, largest / 2)?;
         }
+        // Nobody waits for a still picture, and a whole one needs both.
+        let is_settled = std::mem::take(&mut self.settled);
+        let is_due = !is_settled && !is_fast && self.details.is_due(now);
+        let is_together = is_settled || whole;
+        let has_color = is_together && self.details.show(self.data.converted()?.details()?);
         let data = self.data.show(whole, largest - for_color)?;
+        let left = largest.saturating_sub(data.len()).max(for_color);
         let mut color: &[u8] = &[];
         if whole || has_color {
-            let left = largest.saturating_sub(data.len()).max(for_color);
-            let details = picture(self.size, &self.details.shown);
-            let frame = color_encoder.show(details, whole, left);
-            let frame = frame.ok_or_else(failed)?;
-            if frame.worse_by > TOO_MUCH_WORSE {
-                self.details.reject();
-            }
-            color = frame.data;
+            color = show_color(self.size, &mut self.color, &mut self.details, whole, left)?;
             self.details_are_sharp = false;
+        } else if !is_together && is_due {
+            self.color_to_follow = Some(left);
         }
         Ok(Video {
             data,
@@ -567,6 +567,30 @@ impl Encoder {
             strips,
             exact: &self.exact.counts,
         })
+    }
+
+    /// The details of the color for the last picture. None if they aren't worth sending, or haven't changed.
+    pub fn follow(&mut self) -> Result<Option<Video<'_>>, String> {
+        let Some(largest) = self.color_to_follow.take() else {
+            return Ok(None);
+        };
+        if !self.details.show(self.data.converted()?.details()?) {
+            return Ok(None);
+        }
+        let color = show_color(
+            self.size,
+            &mut self.color,
+            &mut self.details,
+            false,
+            largest,
+        )?;
+        self.details_are_sharp = false;
+        Ok(Some(Video {
+            color,
+            coarse: &self.details.coarse,
+            exact: &self.exact.counts,
+            ..Default::default()
+        }))
     }
 
     /// How many rows `improve` knows: those of the picture, and then those of the second
@@ -623,6 +647,25 @@ impl Encoder {
             ..Default::default()
         }))
     }
+}
+
+/// Encodes the details of the color that are to be shown now.
+fn show_color<'a>(
+    size: Size,
+    encoder: &'a mut Option<fae_x264::Encoder>,
+    details: &mut Details,
+    whole: bool,
+    largest: usize,
+) -> Result<&'a [u8], String> {
+    let encoder = encoder
+        .as_mut()
+        .ok_or("There is no encoder for the color")?;
+    let frame = encoder.show(picture(size, &details.shown), whole, largest);
+    let frame = frame.ok_or_else(failed)?;
+    if frame.worse_by > TOO_MUCH_WORSE {
+        details.reject();
+    }
+    Ok(frame.data)
 }
 
 #[cfg(test)]
@@ -711,12 +754,22 @@ mod tests {
 
         for number in 1..30 {
             encoder.load(&mut noise(number, moving), now).unwrap();
-            // The 42 blocks that move are too many for this.
+            // The 42 blocks that move are too large for this.
             let video = encoder.show(false, 80_000, false, now).unwrap();
-            let has_color = !video.color.is_empty();
+            // Nobody has to wait for the color.
+            assert!(!video.data.is_empty() && video.color.is_empty());
+            // Only how large the first change is has to be seen.
+            let looked = copied();
+            assert_eq!(looked, if number == 1 { 22 } else { 0 });
+            let has_color = encoder.follow().unwrap().is_some();
+            assert!(encoder.follow().unwrap().is_none());
             // The first whole frame was one of these too.
             assert_eq!(has_color, number < 6, "{number}");
-            assert_eq!(copied(), if has_color { 22 } else { 0 }, "{number}");
+            assert_eq!(
+                copied() + looked,
+                if has_color { 22 } else { 0 },
+                "{number}"
+            );
         }
 
         assert!(encoder.settle());
@@ -744,9 +797,13 @@ mod tests {
         let mut encoder = Encoder::new(SIZE, 60, data, Connection::Slow).unwrap();
         let now = Instant::now();
         let mut picture = vec![0; usize::from(SIZE.width) * usize::from(SIZE.height) * 4];
-        let mut show = |blocks: usize, largest, now| {
-            for byte in &mut picture[..blocks * 16 * 4] {
-                *byte += 50;
+        let mut seed = 1_u32;
+        let mut show = |blocks: usize, is_plain: bool, largest, now| {
+            for line in picture.chunks_mut(usize::from(SIZE.width) * 4).take(16) {
+                for byte in &mut line[..blocks * 16 * 4] {
+                    seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    *byte = if is_plain { 200 } else { (seed >> 24) as u8 };
+                }
             }
             let mut pixels = Pixels::InMemory(picture.clone().into());
             encoder.load(&mut pixels, now).unwrap();
@@ -756,11 +813,14 @@ mod tests {
             assert_eq!(encoder.was_small(), has_strips);
             has_strips
         };
-        assert!(show(2, 10_000, now));
+        assert!(show(2, false, 10_000, now));
         // Too much for this connection, and then still a video for a moment.
-        assert!(!show(10, 10_000, now));
-        assert!(!show(2, 10_000, now));
-        assert!(show(2, 10_000, now + STILL_A_VIDEO));
+        assert!(!show(10, false, 10_000, now));
+        assert!(!show(2, false, 10_000, now));
+        let later = now + STILL_A_VIDEO;
+        assert!(show(2, false, 10_000, later));
+        // As many blocks as before, but only their bytes count.
+        assert!(show(10, true, 10_000, later));
     }
 
     #[test]

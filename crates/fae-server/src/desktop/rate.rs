@@ -190,6 +190,8 @@ pub struct Rate {
     way: Least,
     /// The most that has arrived so far, over a few pictures. It carries at least that.
     fastest: Option<f64>,
+    /// What one picture alone has shown: with the whole time there and back, it carries at least that.
+    proven: f64,
     /// How long it takes until the client's word is here, also by two clocks.
     back: Least,
     /// How much longer than usual that took the last time.
@@ -227,6 +229,7 @@ impl Rate {
             lately: VecDeque::new(),
             way: Least::default(),
             fastest: None,
+            proven: 0.0,
             back: Least::default(),
             held_up: 0.0,
             varies: 0.0,
@@ -270,6 +273,17 @@ impl Rate {
     pub fn for_still(&self) -> u32 {
         let shown = self.shown().unwrap_or(0.0);
         shown.clamp(self.target, HIGHEST_FOR_STILL) as u32
+    }
+
+    /// It carries at least this, even if little was sent so far. That is enough to choose how to encode, but one
+    /// picture is no reason to send far more at once.
+    pub fn carries_at_least(&self) -> u32 {
+        let proven = if self.limit.is_none() {
+            self.proven
+        } else {
+            0.0
+        };
+        self.for_still().max(proven.min(HIGHEST_FOR_STILL) as u32)
     }
 
     /// What all of the last large pictures have shown. None if there were too few, or if it can't carry that.
@@ -383,6 +397,11 @@ impl Rate {
         let way = there - sent.at;
         self.back.add(back, 0.0, time);
         self.held_up = back - self.back.get(None);
+        // The clocks differ, but not for both ways together. Without this, a connection that had little to do so far
+        // would seem slow, and everything on it late.
+        let proven = sent.bytes / 125.0 / (way + back).max(0.000_1);
+        self.proven = self.proven.max(proven);
+        self.fastest = Some(self.fastest.unwrap_or(0.0).max(proven));
 
         // Its own data takes time as well, and that is no queue.
         let own = self.takes(sent.bytes);
@@ -544,6 +563,7 @@ impl Rate {
             PATIENCE
         };
         self.limit = Some(carries);
+        self.proven = 0.0;
         self.tries = time + self.patience;
         // The queue has to get empty first.
         let until = time + self.held_up + 0.5 + late.clamp(0.0, 1.0) / (1.0 - LESS);
@@ -791,6 +811,40 @@ mod cases;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn typing_on_a_fast_connection_doesnt_make_it_look_slow() {
+        let start = Instant::now();
+        let mut rate = Rate::new(start);
+        let mut show = |number: u64, bytes| {
+            let at = start + Duration::from_millis(number * 100);
+            rate.sent(number, bytes, at);
+            // The client's clock is an hour ahead.
+            let there = at + Duration::from_millis(1);
+            let by_its_clock = there.duration_since(start) + Duration::from_secs(3600);
+            let waited = Duration::from_millis(3);
+            rate.arrived(
+                number,
+                Some(by_its_clock),
+                waited,
+                there + waited + Duration::from_millis(1),
+            );
+        };
+        show(0, 6_800);
+        (1..50).for_each(|number| show(number, 500));
+        show(50, 24_000);
+        (51..90).for_each(|number| show(number, 500));
+        assert!(
+            rate.carries_at_least() > FAST,
+            "{}",
+            rate.carries_at_least()
+        );
+        // But that is no reason to send more at once.
+        assert!(rate.for_still() < 2 * START as u32);
+        assert!(!rate.is_low());
+        let longer = rate.lately.iter().map(|picture| picture.late);
+        assert!(longer.fold(0.0, f64::max) < 0.003);
+    }
 
     #[test]
     fn larger_screens_get_more() {

@@ -268,6 +268,8 @@ pub struct Next {
     pub most: u32,
     /// The same if it is only the original pixels of a still picture.
     pub for_still: u32,
+    /// Everyone's connection carries at least this, even if little was sent so far.
+    pub carries: u32,
     /// Everyone who gets it wants only `Picture::data`.
     pub only_data: bool,
 }
@@ -739,7 +741,12 @@ impl Viewers {
             0 => viewer.rate.for_still(),
             limit => viewer.rate.for_still().min(limit),
         });
+        let carries = next().map(|viewer| match viewer.limit {
+            0 => viewer.rate.carries_at_least(),
+            limit => viewer.rate.carries_at_least().min(limit),
+        });
         let next = Next {
+            carries: carries.min().map_or(rate, |carries| carries.max(rate)),
             whole: is_taped && list.tapes.like_whole() || next().any(|viewer| viewer.needs_whole),
             kilobits_per_second: rate,
             most: most.max(rate),
