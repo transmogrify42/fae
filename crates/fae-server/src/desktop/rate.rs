@@ -690,7 +690,6 @@ mod tests {
             Some(true)
         );
         // That is also what it finds, although the small ones took time as well.
-        let now = Instant::now();
         for (kilobits, round_trip) in [(1_000.0, 0.04), (5_000.0, 0.04), (3_000.0, 0.15)] {
             let takes = |bytes: f64| {
                 Duration::from_secs_f64(first_takes(bytes, round_trip, kilobits * 125.0))
