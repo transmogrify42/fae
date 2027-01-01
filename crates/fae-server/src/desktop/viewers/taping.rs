@@ -767,6 +767,14 @@ mod tests {
         let viewers = nobody();
         viewers.record_into(store("alone"), ":5");
         let (owner, _to_owner) = join(&viewers);
+        {
+            // It is known to be slow, because 60 KB took half a second.
+            let mut list = viewers.list();
+            let rate = &mut list.find_mut(owner.id).unwrap().rate;
+            let now = Instant::now();
+            rate.show(2_000, 40, now.checked_sub(Duration::from_secs(1)).unwrap());
+            rate.show(60_000, 520, now);
+        }
         show(&viewers, 1, true);
         viewers.record(owner.id, true);
         viewers.arrived(owner.id, 1, None, Duration::ZERO);

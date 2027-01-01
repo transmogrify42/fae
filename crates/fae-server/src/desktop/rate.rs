@@ -66,6 +66,17 @@ const ENOUGH: f64 = 4_000.0;
 const PACKET: f64 = 1_200.0;
 /// After this much longer than usual, nothing more is sent until the client says something, in seconds.
 const WAITING: f64 = 0.1;
+/// Except for a small picture each time this long passes, in seconds, unless the connection is known to carry little.
+/// If only the way got longer, people still see something, and it shows sooner.
+const SPARSE: f64 = 0.1;
+/// Only so many in a row, enough to recognize a longer way. Even small ones can be too much for a slow connection.
+const A_FEW: usize = 3;
+/// Such a picture gets this part of the usual.
+const SMALL: f64 = 0.1;
+/// If a picture took so much longer than the one before, and the next ones about as long as that one, in seconds, the
+/// way itself got longer. In a queue, each waits longer than the one before, or a shorter time once it empties.
+const FAR_LONGER: f64 = 0.05;
+const AS_LONG: f64 = 0.005;
 /// At first, nobody knows anything about the connection. So many can be on their way then, and one more for each
 /// that has arrived.
 const BLIND: usize = 5;
@@ -201,6 +212,14 @@ pub struct Rate {
     last_way: f64,
     /// The way of the last picture that took longer than the one before.
     peak: f64,
+    /// The way of the first picture that took far longer than the one before, and how many took as long since then.
+    jump: Option<(f64, usize)>,
+    /// When the last one was sent.
+    last_sent: f64,
+    /// The next one has to be small, because something may be waiting.
+    is_careful: bool,
+    /// How many of those were sent in a row.
+    careful: usize,
     last_there: f64,
     /// So many in a row were there sooner than the limit allows.
     sooner: usize,
@@ -235,6 +254,10 @@ impl Rate {
             varies: 0.0,
             last_way: f64::MAX,
             peak: 0.0,
+            jump: None,
+            last_sent: 0.0,
+            is_careful: false,
+            careful: 0,
             last_there: f64::MIN,
             sooner: 0,
             faster: 0,
@@ -250,8 +273,9 @@ impl Rate {
         now.duration_since(self.start).as_secs_f64()
     }
 
-    /// More than this is never needed.
-    pub fn suit(&mut self, limits: Limits) {
+    /// Before each picture. More than these is never needed.
+    pub fn prepare(&mut self, limits: Limits, now: Instant) {
+        self.is_careful = !self.is_on_time(now);
         (self.ideal, self.most) = (limits.ideal.into(), limits.most.into());
         self.target = self.target.min(self.ideal);
     }
@@ -261,9 +285,18 @@ impl Rate {
         self.target as u32
     }
 
+    /// The same for the next picture, which has to be small if something may be waiting.
+    pub fn for_next(&self) -> u32 {
+        let part = if self.is_careful { SMALL } else { 1.0 };
+        (self.target * part).max(LOWEST) as u32
+    }
+
     /// For a short time. The less the connection carries, the closer it is to the usual: what doesn't fit would
     /// only wait.
     pub fn most(&self) -> u32 {
+        if self.is_careful {
+            return self.for_next();
+        }
         let most = self.target * self.most / self.ideal;
         let fits = self.limit.map_or(most, |limit| limit.max(self.target));
         most.min(fits) as u32
@@ -313,8 +346,16 @@ impl Rate {
         bytes / 125.0 / self.limit.unwrap_or(self.target)
     }
 
-    /// Whether the next picture can be sent. If the client says nothing for too long, all that is sent would only wait.
+    /// Whether the next picture can be sent.
     pub fn is_ready(&self, now: Instant) -> bool {
+        let time = self.time(now);
+        let has_passed = time - self.last_sent > SPARSE;
+        let may_be_longer = self.limit.is_none() && self.confirmed > 0 && self.careful < A_FEW;
+        self.is_on_time(now) || may_be_longer && has_passed
+    }
+
+    /// If the client says nothing for too long, all that is sent would only wait.
+    fn is_on_time(&self, now: Instant) -> bool {
         if self.on_the_way.len() >= BLIND + self.confirmed {
             return false;
         }
@@ -343,6 +384,8 @@ impl Rate {
             alone: self.on_the_way.is_empty(),
         };
         self.used += sent.bytes;
+        self.last_sent = sent.at;
+        self.careful = if self.is_careful { self.careful + 1 } else { 0 };
         self.on_the_way.push_back(sent);
     }
 
@@ -417,6 +460,7 @@ impl Rate {
         if !is_faster || self.faster >= SEVERAL {
             self.way.add(way, sent.bytes, time);
         }
+        self.look_for_longer_way(sent, way, own, time);
         let longer = way - self.way.get(self.fastest);
         let is_sooner = self.limit.is_some() && own > 0.004 && longer < own / 2.0;
         self.sooner = if is_sooner { self.sooner + 1 } else { 0 };
@@ -466,6 +510,25 @@ impl Rate {
             self.fastest = Some(self.fastest.unwrap_or(0.0).max(speed));
         }
         self.judge(is_to_blame.then_some(sent.bytes / 125.0 / longer), time);
+    }
+
+    /// Notices when the way itself is far longer than before.
+    fn look_for_longer_way(&mut self, sent: &Sent, way: f64, own: f64, time: f64) {
+        self.jump = match self.jump {
+            _ if way - self.last_way > FAR_LONGER => Some((way, 0)),
+            Some((first, count)) if (way - first).abs() < AS_LONG => Some((first, count + 1)),
+            _ => None,
+        };
+        let is_longer = self.jump.is_some_and(|(_, count)| count + 1 == SEVERAL);
+        // If nothing else was on its way, it had nothing to wait for. How long a large one takes by itself is only
+        // known with a limit.
+        let is_known = self.limit.is_some() || sent.bytes <= LARGE;
+        let later = way - own - self.way.get(self.fastest);
+        if is_longer || sent.alone && is_known && later > FAR_LONGER {
+            self.way = Least::default();
+            self.way.add(way - own, 0.0, time);
+            self.jump = None;
+        }
     }
 
     /// How fast pictures arrive that had to wait for each other. Most of their bytes show it: after a moment
@@ -688,6 +751,7 @@ impl Share {
         }
         // Half a picture of a screen with 60 per second.
         if time < self.next - 0.5 / USUAL {
+            self.last = time;
             return None;
         }
         let bytes_per_second = f64::from(for_video) * 125.0;
@@ -696,10 +760,20 @@ impl Share {
         self.refill(bytes_per_second, share * SAVED, now);
         // Smaller ones come first, but if even those are too large, the next one has to wait.
         if self.saved < -share.min(bytes_per_second * BUSY) {
+            self.last = time;
             return None;
         }
         let most = share * f64::from(most) / f64::from(for_video).max(1.0);
         Some(self.saved.clamp(share / 2.0, most) as usize)
+    }
+
+    /// Something moved, but nobody could get a picture of it. The next one is still part of a video, and a large one
+    /// would only hold up the others again.
+    pub fn missed(&mut self, now: Instant) {
+        let time = now.duration_since(self.start).as_secs_f64();
+        if time - self.last <= STILL {
+            self.last = time;
+        }
     }
 
     /// Notes what was sent of a video with this rate, and how coarse it is, from 0 to 51. None if nobody knows.

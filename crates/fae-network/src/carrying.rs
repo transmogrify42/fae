@@ -45,6 +45,60 @@ const TOO_MUCH_LOST: f64 = 0.2;
 pub const SILENT: Duration = Duration::from_millis(200);
 const A_BIT: u64 = 3;
 
+/// Whoever sends less than they could, such as a video, goes on with what they needed lately, even if the way is
+/// suddenly far longer. If that is too much, they notice it themselves. Anyone else has to find out again what fits.
+const LATELY: Duration = Duration::from_secs(1);
+/// What they need for this long may always be on its way, in seconds, and for a round trip more if the way just got
+/// far longer.
+const A_MOMENT: f64 = 0.1;
+
+/// What has arrived for `LATELY`.
+#[derive(Clone)]
+struct Needed {
+    since: Instant,
+    /// How much had arrived before.
+    before: u64,
+    /// At some time there was nothing more to send.
+    had_little: bool,
+    /// The last two, in bytes per second. Zero if there was always more to send. While the way gets longer, hardly
+    /// anything arrives for a moment, and that isn't all they need.
+    last: [f64; 2],
+}
+
+impl Needed {
+    fn new(now: Instant) -> Self {
+        Self {
+            since: now,
+            before: 0,
+            had_little: false,
+            last: [0.0; 2],
+        }
+    }
+
+    fn bytes_per_second(&self) -> f64 {
+        self.last[0].max(self.last[1])
+    }
+
+    fn note(&mut self, now: Instant, arrived: u64, had_little: bool) {
+        self.had_little |= had_little;
+        let time = now.saturating_duration_since(self.since);
+        if time < LATELY {
+            return;
+        }
+        let needed = (arrived - self.before) as f64 / time.as_secs_f64();
+        *self = Self {
+            last: if self.had_little {
+                [needed, self.last[0]]
+            } else {
+                // Perhaps it only had to wait until the longer way was known.
+                [0.0, self.last[0]]
+            },
+            before: arrived,
+            ..Self::new(now)
+        };
+    }
+}
+
 /// Makes a `Carrying` for each connection.
 pub struct Factory;
 
@@ -71,6 +125,7 @@ struct Round {
     /// It ends when something arrives that was sent after so many bytes had arrived.
     ends: u64,
     took: Duration,
+    shortest: Duration,
     count: u32,
     /// The most that was on its way, in bytes.
     most: u64,
@@ -83,6 +138,7 @@ impl Round {
         Self {
             ends,
             took: Duration::ZERO,
+            shortest: Duration::MAX,
             count: 0,
             most,
             arrived: 0,
@@ -127,6 +183,12 @@ pub struct Carrying {
     measured: Instant,
     /// Less is sent, to measure that again.
     looks_again: bool,
+    needed: Needed,
+    /// The last round trip.
+    took: Duration,
+    /// When the way got far longer from one packet to the next, and how long it was then. If a queue grows, each
+    /// packet takes only a bit longer than the one before, and sending on would make that worse.
+    leapt: Option<(Instant, Duration)>,
 }
 
 impl Carrying {
@@ -145,6 +207,9 @@ impl Carrying {
             way: None,
             measured: now,
             looks_again: false,
+            needed: Needed::new(now),
+            took: Duration::ZERO,
+            leapt: None,
         }
     }
 
@@ -165,10 +230,14 @@ impl Carrying {
     }
 
     fn most(&self) -> u64 {
+        let longer = self.leapt.map_or(0.0, |(_, took)| took.as_secs_f64());
+        let needed = self.needed.bytes_per_second() * (longer + A_MOMENT);
         if self.looks_again {
-            return (self.fits() / 2.0).max(4.0 * self.packet as f64) as u64;
+            return (self.fits() / 2.0)
+                .max(4.0 * self.packet as f64)
+                .max(needed) as u64;
         }
-        ((self.fits() * GAIN) as u64).max(self.least())
+        ((self.fits() * GAIN).max(needed) as u64).max(self.least())
     }
 
     /// Whether nobody has said anything for a long time, and nothing was sent either.
@@ -201,13 +270,21 @@ impl Carrying {
         self.arrived_at = now;
         self.before = self.before.max(sent_at);
         self.round.arrived += bytes;
-        self.round.took += now.saturating_duration_since(sent_at);
+        let took = now.saturating_duration_since(sent_at);
+        if !self.took.is_zero() && is_far_longer(took, self.took) {
+            self.leapt = Some((now, took));
+        }
+        self.leapt = (self.leapt).filter(|(at, _)| now.saturating_duration_since(*at) < LATELY);
+        self.took = took;
+        self.round.took += self.took;
+        self.round.shortest = self.round.shortest.min(self.took);
         self.round.count += 1;
     }
 
     /// Everything that has arrived at the same time is known. If there was nothing more to send,
     /// `had_little` says so. Then the connection could perhaps do more.
     fn have_arrived(&mut self, now: Instant, had_little: bool) {
+        self.needed.note(now, self.arrived, had_little);
         while self.sent.get(1).is_some_and(|next| next.at <= self.before) {
             self.sent.pop_front();
         }
@@ -252,15 +329,19 @@ impl Carrying {
         let took = round.took / round.count;
         // With so little on its way, none of it waits for the rest. So this is how long the way is now.
         let is_free = round.most <= self.least().max(self.fits() as u64);
-        if is_free || self.way.is_none_or(|way| took <= way) {
+        // Looking again would stop a video for a moment. What it sends itself doesn't wait for long, because it gets
+        // less then. So if nothing was as fast as before, the way is longer.
+        let is_longer = self.leapt.is_some()
+            && self.needed.bytes_per_second() > 0.0
+            && (self.way).is_some_and(|way| is_far_longer(round.shortest, way));
+        if is_free || is_longer || self.way.is_none_or(|way| took <= way) {
             (self.way, self.measured) = (Some(took), now);
             self.looks_again = false;
         } else {
             let is_old = !had_little && now.duration_since(self.measured) > LOOK_AGAIN;
             self.looks_again |= is_old || self.way.is_some_and(|way| is_far_longer(took, way));
         }
-        let part = round.lost as f64 / (round.lost + round.arrived).max(1) as f64;
-        let is_lossy = round.lost > self.least() && part > TOO_MUCH_LOST;
+        let is_lossy = Self::is_lossy(&round, self.least());
         let Some(&last) = self.speeds.back() else {
             return;
         };
@@ -280,9 +361,20 @@ impl Carrying {
         }
     }
 
+    /// Whether a large part was lost, and more than so many bytes.
+    fn is_lossy(round: &Round, few: u64) -> bool {
+        let part = round.lost as f64 / (round.lost + round.arrived).max(1) as f64;
+        round.lost >= few && part > TOO_MUCH_LOST
+    }
+
     fn loses(&mut self, bytes: u64) {
         self.under_way = self.under_way.saturating_sub(bytes);
         self.round.lost += bytes;
+        if Self::is_lossy(&self.round, A_BIT * self.packet) {
+            // What was needed doesn't fit anymore, and more of it would only get lost as well.
+            self.needed.last = [0.0; 2];
+            self.leapt = None;
+        }
     }
 }
 
@@ -367,6 +459,8 @@ mod tests {
         /// When each arrives or is known to be lost, and when it was sent.
         packets: Vec<(f64, f64, bool)>,
         random: u64,
+        /// How many packets.
+        lost: u64,
     }
 
     impl Network {
@@ -379,6 +473,7 @@ mod tests {
                 free: 0.0,
                 packets: Vec::new(),
                 random: 0x2545_f491_4f6c_dd1d,
+                lost: 0,
             }
         }
 
@@ -406,6 +501,7 @@ mod tests {
                 for (_, sent, is_lost) in due {
                     if is_lost {
                         self.carrying.loses(PACKET);
+                        self.lost += 1;
                         continue;
                     }
                     has_some = true;
@@ -498,6 +594,41 @@ mod tests {
                 let most = network.carrying.most();
                 assert!(most < 4_000_000, "{milliseconds} ms: {most}");
             }
+        }
+    }
+
+    #[test]
+    fn a_video_doesnt_flood_a_connection_that_gets_far_slower() {
+        let mut network = Network::new();
+        network.run(Link::new(10.0, 40.0), 5.0, 1e6);
+        let slow = Link {
+            uneven: 20.0,
+            ..Link::new(1.0, 40.0)
+        };
+        network.lost = 0;
+        network.run(slow, 1.0, 1e6);
+        // All of it has to be sent again, and takes a second for 100 packets.
+        assert!(network.lost < 120, "{} lost at first", network.lost);
+        // It asks for a bit too much, as anyone does who is still finding out what fits.
+        network.lost = 0;
+        let (megabits, took) = network.run(slow, 5.0, 1.6e5);
+        assert!(megabits > 0.9 && took < 250.0, "{megabits}, {took} ms");
+        assert!(network.lost < 10, "{} lost after that", network.lost);
+    }
+
+    #[test]
+    fn a_far_longer_way_hardly_interrupts_a_video() {
+        // 8 Mbit/s, on a local network and then over a phone far away.
+        let mut network = Network::new();
+        network.run(Link::new(1000.0, 1.0), 5.0, 1e6);
+        for (until, expected) in [(1.2, 7.5), (2.0, 7.5)] {
+            let mut network = Network {
+                carrying: network.carrying.clone(),
+                packets: network.packets.clone(),
+                ..network
+            };
+            let (megabits, _) = network.run(Link::new(100.0, 300.0), until, 1e6);
+            assert!(megabits > expected, "until {until} s: {megabits}");
         }
     }
 

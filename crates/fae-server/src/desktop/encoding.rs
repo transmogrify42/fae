@@ -363,6 +363,7 @@ impl Work {
         (self.sharp_rows, self.strip) = (0, 0);
         self.bytes_per_row = usize::from(self.size.width) / 2;
         let Some(next) = self.viewers.choose(self.group, self.mark.as_ref()) else {
+            self.share.missed(Instant::now());
             return;
         };
         let now = Instant::now();

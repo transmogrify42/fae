@@ -597,6 +597,48 @@ fn cases() -> Vec<(&'static str, Case, Checks)> {
             ],
         ),
         (
+            "the way gets far longer from one moment to the next",
+            far(Link {
+                carries: |_| 100_000.0,
+                others: |time| if time < 10.0 { 0.0 } else { 0.3 },
+                ..GOOD
+            }),
+            &[
+                (10.0, 11.0, &[Pause(400.0)]),
+                (10.4, 12.0, &[Move(50.0), Pause(120.0), Use(5_000.0)]),
+                (12.0, 20.0, &[Move(59.0), Use(8_000.0)]),
+            ],
+        ),
+        (
+            "a page that scrolls goes on when nearly everything is gone",
+            Case {
+                screen: |_| Some((8_000.0, 90_000.0)),
+                ..far(Link {
+                    carries: |time| match time {
+                        ..10.0 => 100_000.0,
+                        10.0..12.0 => 10_000.0,
+                        12.0..17.5 => 1_000.0,
+                        _ => 50_000.0,
+                    },
+                    round_trip: |time| match time {
+                        ..5.0 => 0.001,
+                        5.0..10.0 => 0.3,
+                        10.0..17.5 => 0.04,
+                        _ => 0.005,
+                    },
+                    uneven: 0.03,
+                    loses: 50,
+                    ..FAR
+                })
+            },
+            &[
+                (12.0, 14.0, &[Pause(700.0)]),
+                (14.0, 17.5, &[Move(9.0), Pause(300.0)]),
+                // Readable pictures of it need 14 Mbit/s for 60 per second, so there are fewer.
+                (19.0, 22.0, &[Move(44.0)]),
+            ],
+        ),
+        (
             "it falls a second time right after the first",
             far(Link {
                 carries: |time| match time {
@@ -700,10 +742,12 @@ impl Desktop {
 
     /// How many bytes the next picture may have. None if there should be none now.
     fn next(&mut self, now: Instant) -> Option<usize> {
+        self.rate.prepare(FULL_HD, now);
         if !self.pace.is_ready(now) || !self.rate.is_ready(now) {
+            self.share.missed(now);
             return None;
         }
-        let (video, still) = (self.rate.kilobits_per_second(), self.rate.for_still());
+        let (video, still) = (self.rate.for_next(), self.rate.for_still());
         self.share.next(video, self.rate.most(), still, now)
     }
 

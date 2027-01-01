@@ -2808,7 +2808,7 @@ Results so far:
   - [x] Quality and pictures per second together (`rate.rs`). The client says when each picture was there, and the desktop sets one target in
     bits per second from that. Each picture gets its part of it. First the quality falls, and when a picture would get too coarse, there are
     fewer as well, and both lose the same share. Video aims at 10 Mbit/s at 1080p and 15 at 4K, and may take 14 and 35 for a moment. Still
-    pictures don't count. 23 simulated connections check it (`rate/cases.rs`).
+    pictures don't count. 28 simulated connections check it (`rate/cases.rs`).
   - [x] On slow connections, H.264 shows more than AV1. Single runs in the app at 1080p with 40 ms: a film has 59 to 60 pictures per second
     at 2 Mbit/s with H.264 and 32 to 35 with AV1, and a page that scrolls fast 10 to 17 and 3. AV1's text is clearer while it moves. So
     AV1 is only used with "Use less data".
@@ -2824,8 +2824,18 @@ Results so far:
     fast, the details follow after the picture, and small changes count by their real size. Keys: 10.4 to 11.0 ms, in three sessions of 60.
     With 40 ms, one run each: 51 ms at 20 Mbit/s and 60 at 2. The rest of the three tests is about as before. Scrolling text is still smeared at
     2 Mbit/s, and a chaotic connection still freezes for 11 to 14 of 60 seconds.
-  - [ ] "chaos" still stands still for 12 to 17 of 60 seconds, with pauses of up to 3 s. The results differ from run to run, and it isn't
-    clearly better than before. Not measured with this version: Fae in a browser, without a GPU, and several people on real networks.
+  - [x] Pictures stopped for up to 3.5 of 5 seconds when the way suddenly got far longer, such as from 1 to 300 ms. QUIC let hardly anything
+    through then, Fae took the longer way for a queue, and after its own pause it sent one large picture, which filled slow connections.
+    Now a video may go on with what it needed lately, if the delay leaps from one packet to the next. If the delay grows bit by bit, the
+    connection got slower, and it may not. Up to three small pictures show whether the way is longer.
+    - In "chaos", one run each, a film stands still for 4.8 of 60 seconds, after 11.1 before, and a document for 10.4, after 14.2. A page that
+      scrolls fast stands still for 15.6, and 13 to 25 in seven older runs, so it isn't better for sure. The first 5 seconds are: 0.3 to 0.5
+      seconds for each of them, after 1.4 to 3.6. Keys without any delay: 10.8 ms for nine out of ten, as before.
+    - From 20 to 2, 11 and 20 Mbit/s, nothing stands still any more, after 0.3 to 1.4 seconds. This is one run each as well.
+  - [ ] "chaos" still stands still at 0.5 and 1 Mbit/s: a page that scrolls fast needs more for five pictures per second. Not measured with
+    this version: Fae in a browser, without a GPU, and several people on real networks.
+  - [ ] After a silence of 3.3 seconds, a connection that loses 2% sometimes needs 1 to 3 seconds more until it goes on. The test for it in
+    `lanes.rs` fails in about one of eight runs, with these changes and without them. Nobody knows why yet.
   - [ ] The ideal and the highest bits per second as settings, with a limit for administrators.
   - [ ] A setting "Video format" beside "Use less data": Automatic, H.264 or AV1, for each person and connection. It decides only the
     format. Choices that aren't possible are gray and say why, and an administrator can turn AV1 off.

@@ -280,7 +280,15 @@ impl Viewer {
     }
 
     fn kilobits_per_second(&self) -> u32 {
-        let rate = self.rate.kilobits_per_second();
+        self.limited(self.rate.kilobits_per_second())
+    }
+
+    /// The same for the next picture.
+    fn for_next(&self) -> u32 {
+        self.limited(self.rate.for_next())
+    }
+
+    fn limited(&self, rate: u32) -> u32 {
         if self.limit > 0 {
             rate.min(self.limit)
         } else {
@@ -723,14 +731,14 @@ impl Viewers {
         let mut list = self.list();
         let limits = Limits::of(list.size);
         for viewer in list.viewers.iter_mut().filter(|v| v.group == group) {
-            viewer.rate.suit(limits);
+            viewer.rate.prepare(limits, now);
             viewer.is_next = viewer.is_ready(now) && viewer.member.mark.as_ref() == mark;
         }
         let next = |viewer: &&Viewer| viewer.group == group && viewer.is_next;
         let next = || list.viewers.iter().filter(next);
         let is_taped = group == Group::Main && mark.is_none();
         let alone = list.rate_for_tapes().filter(|_| is_taped);
-        let rate = next().map(Viewer::kilobits_per_second).max().or(alone)?;
+        let rate = next().map(Viewer::for_next).max().or(alone)?;
         // In the main group nobody has a limit below that.
         let own = next().map(|viewer| viewer.limit).filter(|&limit| limit > 0);
         let rate = own.clone().fold(rate, u32::min);
