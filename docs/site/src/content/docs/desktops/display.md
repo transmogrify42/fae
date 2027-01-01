@@ -36,6 +36,19 @@ The resolution no longer changes with the size of the window. To go back, choose
 On a high-resolution screen, such as a Mac's Retina display, text can look a little soft. Turn on **Sharpen text** in the settings to use every pixel of your screen.
 With GNOME on Wayland, everything stays the same size. With other desktops everything gets smaller, so also raise the scaling in the virtual desktop's own display settings, on a Retina display to 200%.
 
+## Video bitrate
+
+Fae normally aims for 10 Mbit/s for video in Full HD and 15 Mbit/s in 4K, and uses up to 14 and 35 Mbit/s when a lot is moving. On a slower connection, it uses less by itself.
+
+To choose other values, open **Settings** in the toolbar, then **Connection**:
+
+- **Video bitrate:** how much data video uses if your connection allows it. A higher value looks better, and a lower one saves data.
+- **Highest video bitrate:** the most data video may use when a lot is moving.
+
+Both only apply to what is moving. When the picture stands still, Fae can use more for a moment to make it perfectly sharp. To limit that as well, use **Connection speed limit**.
+
+On a shared server, the administrator can [set a maximum for everyone](/fae/administration/server/setup/#video-bitrate).
+
 ## Phones and tablets
 
 To open the virtual desktop on your phone, go to the settings on your computer, choose **Open on another device**, and scan the QR code with the phone's camera.

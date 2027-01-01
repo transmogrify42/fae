@@ -391,7 +391,12 @@ export const ToServer_Which = {
 * Nothing about the clipboard history comes before `start`.
 *
 */
-  CLIPPINGS: 85
+  CLIPPINGS: 85,
+  /**
+* How much video may take for this person, from now on.
+*
+*/
+  VIDEO: 86
 } as const;
 export type ToServer_Which = (typeof ToServer_Which)[keyof typeof ToServer_Which];
 export class ToServer extends $.Struct {
@@ -481,6 +486,7 @@ export class ToServer extends $.Struct {
   static readonly SIGNATURE = ToServer_Which.SIGNATURE;
   static readonly IDENTIFIED = ToServer_Which.IDENTIFIED;
   static readonly CLIPPINGS = ToServer_Which.CLIPPINGS;
+  static readonly VIDEO = ToServer_Which.VIDEO;
   static readonly _capnp = {
     displayName: "ToServer",
     id: "ef4b8a102730db9f",
@@ -2324,6 +2330,35 @@ export class ToServer extends $.Struct {
   }
   set clippings(value: Clippings) {
     $.utils.setUint16(0, 85, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptVideo(value: $.Orphan<VideoRate>): void {
+    $.utils.setUint16(0, 86, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownVideo(): $.Orphan<VideoRate> {
+    return $.utils.disown(this.video);
+  }
+  /**
+* How much video may take for this person, from now on.
+*
+*/
+  get video(): VideoRate {
+    $.utils.testWhich("video", $.utils.getUint16(0, this), 86, this);
+    return $.utils.getStruct(0, VideoRate, this);
+  }
+  _hasVideo(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initVideo(): VideoRate {
+    $.utils.setUint16(0, 86, this);
+    return $.utils.initStructAt(0, VideoRate, this);
+  }
+  get _isVideo(): boolean {
+    return $.utils.getUint16(0, this) === 86;
+  }
+  set video(value: VideoRate) {
+    $.utils.setUint16(0, 86, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
   toString(): string { return "ToServer_" + super.toString(); }
@@ -11533,6 +11568,39 @@ export class Clippings extends $.Struct {
     $.utils.copyFrom(value, $.utils.getPointer(1, this));
   }
   toString(): string { return "Clippings_" + super.toString(); }
+}
+/**
+* In kilobits per second. Zero leaves it to the desktop, which looks at the size of the picture. Still pictures
+* don't count.
+*
+*/
+export class VideoRate extends $.Struct {
+  static readonly _capnp = {
+    displayName: "VideoRate",
+    id: "d9f520db874961c5",
+    size: new $.ObjectSize(8, 0),
+  };
+  /**
+* What it takes if the connection carries that.
+*
+*/
+  get ideal(): number {
+    return $.utils.getUint32(0, this);
+  }
+  set ideal(value: number) {
+    $.utils.setUint32(0, value, this);
+  }
+  /**
+* What it may take for a moment, when much changes.
+*
+*/
+  get most(): number {
+    return $.utils.getUint32(4, this);
+  }
+  set most(value: number) {
+    $.utils.setUint32(4, value, this);
+  }
+  toString(): string { return "VideoRate_" + super.toString(); }
 }
 ToServer._Characters = $.CompositeList(Character);
 ToServer._CardReaders = $.CompositeList(CardReader);

@@ -342,6 +342,12 @@ function write(input: Exclude<Input, Wish | { does: "offer" }>, message: ToServe
     case "limit":
       message.limit = input.rate;
       break;
+    case "video": {
+      const video = message._initVideo();
+      video.ideal = input.ideal;
+      video.most = input.most;
+      break;
+    }
     case "use less data":
       message.lessData = input.isOn;
       break;

@@ -22,6 +22,9 @@ pub const POLICY: &str = "/etc/fae/policy.cedar";
 /// What the administrator decides about recordings.
 pub const RECORDINGS: &str = "/etc/fae/recordings.toml";
 
+/// What the administrator decides about video.
+pub const VIDEO: &str = "/etc/fae/video.toml";
+
 /// How long programs get to finish by themselves.
 const PATIENCE: Duration = Duration::from_secs(3);
 

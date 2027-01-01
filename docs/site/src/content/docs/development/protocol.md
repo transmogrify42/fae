@@ -347,6 +347,7 @@ Exactly one of these at a time.
 | 83 | `signature` | `Data` | The answer to `sign`, in the form of `ssh-keygen -Y sign`. |
 | 84 | `identified` | `Text` | Only from the service, before `comesFrom`: whom it has signed in, as JSON. Without it, it is the desktop's owner. |
 | 85 | `clippings` | [`Clippings`](#clippings) | Nothing about the clipboard history comes before `start`. |
+| 86 | `video` | [`VideoRate`](#videorate) | How much video may take for this person, from now on. |
 
 ### Arrived
 
@@ -1626,3 +1627,12 @@ Something about the clipboard history of the person who is connected. `clippings
 | --- | --- | --- | --- |
 | 0 | `about` | `Text` | As JSON. |
 | 1 | `data` | `Data` | What belongs to it, such as a card. It may be encrypted. |
+
+### VideoRate
+
+In kilobits per second. Zero leaves it to the desktop, which looks at the size of the picture. Still pictures don't count.
+
+| Number | Name | Type | Meaning |
+| --- | --- | --- | --- |
+| 0 | `ideal` | `UInt32` | What it takes if the connection carries that. |
+| 1 | `most` | `UInt32` | What it may take for a moment, when much changes. |

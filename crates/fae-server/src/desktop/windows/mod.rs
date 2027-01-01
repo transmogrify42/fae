@@ -51,6 +51,9 @@ pub const POLICY: &str = r"C:\Program Files\Fae\policy.cedar";
 /// What the administrator decides about recordings.
 pub const RECORDINGS: &str = r"C:\Program Files\Fae\recordings.toml";
 
+/// What the administrator decides about video.
+pub const VIDEO: &str = r"C:\Program Files\Fae\video.toml";
+
 /// Someone who wants a desktop to end leaves a file with this name in its folder. Windows has no
 /// signals, and its named events aren't the same over SSH.
 const END: &str = "end";

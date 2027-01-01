@@ -76,6 +76,7 @@ export type Input =
   | { does: "fit everyone"; isOn: boolean }
   /** In kilobits per second. Zero for none. */
   | { does: "limit"; rate: number }
+  | { does: "video"; ideal: number; most: number }
   | { does: "use less data"; isOn: boolean }
   | { does: "listen"; isOn: boolean }
   | { does: "call"; isIn: boolean; isMuted: boolean; hasCamera: boolean }

@@ -64,6 +64,7 @@ fn examples_of_settings_are_right() {
                 "pools.toml" => read::<pools::Pools>(&code),
                 "recordings.toml" => read::<crate::desktop::recordings::Settings>(&code),
                 "saml.toml" => read::<saml::Settings>(&code),
+                "video.toml" => read::<crate::desktop::rate::Settings>(&code),
                 "servers.toml" => read::<gateway::Servers>(&code),
                 _ => continue,
             }

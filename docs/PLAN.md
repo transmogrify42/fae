@@ -2838,7 +2838,14 @@ Results so far:
     `carrying.rs`, so what was allowed after a silence didn't fit, and each new try failed in the same way. Now each one allows more. After
     3.3 seconds of silence with 2% lost, 5 of 48 runs took more than 0.6 seconds to go on, and now none of 48. Only measured in that test,
     not in a session. Keys still take 10.8 ms for nine out of ten.
-  - [ ] The ideal and the highest bits per second as settings, with a limit for administrators.
+  - [x] A film on a fast connection stood still for up to 0.15 seconds every few seconds, since the video has its target of 10 Mbit/s. When only
+    a small part of it moved, its original pixels were sent, up to 176 kB at once, and the next pictures had to wait for that. Now they have
+    to fit into what the next picture may take. At 1080p without any delay: 60.2 pictures per second with at most 25 ms between two, after 57.2
+    to 59.6 and 61 to 151 ms. Keys: 10.3 ms for nine out of ten.
+  - [x] "Video bitrate" and "Highest video bitrate" are settings in the app and on the page, and `highest-bitrate` in `/etc/fae/video.toml` is
+    the most for everyone. Someone who wants less than the others gets a video of their own, as with the speed limit. With 5 Mbit/s chosen in
+    the app, a film took 3.9 to 4.0. Not tried in a real session: the setting on the page, and the administrator's limit. People don't see in the
+    settings that there is one.
   - [ ] A setting "Video format" beside "Use less data": Automatic, H.264 or AV1, for each person and connection. It decides only the
     format. Choices that aren't possible are gray and say why, and an administrator can turn AV1 off.
   - [ ] The comparison measures how readable scrolling text is, and connects over links that are slow from the start.

@@ -147,6 +147,7 @@ struct ToServer {
     # Only from the service, before `comesFrom`: whom it has signed in, as JSON. Without it, it is
     # the desktop's owner.
     clippings @85 :Clippings;  # Nothing about the clipboard history comes before `start`.
+    video @86 :VideoRate;      # How much video may take for this person, from now on.
   }
 }
 
@@ -1259,4 +1260,11 @@ struct Clippings {
   # `fae-protocol` has all of them.
   about @0 :Text;              # As JSON.
   data @1 :Data;               # What belongs to it, such as a card. It may be encrypted.
+}
+
+struct VideoRate {
+  # In kilobits per second. Zero leaves it to the desktop, which looks at the size of the picture. Still pictures
+  # don't count.
+  ideal @0 :UInt32;            # What it takes if the connection carries that.
+  most @1 :UInt32;             # What it may take for a moment, when much changes.
 }

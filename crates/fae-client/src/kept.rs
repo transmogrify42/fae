@@ -243,6 +243,10 @@ fn parse_choices(text: &str) -> Choices {
             }
             Some(("pixels", "all")) => choices.all_pixels = true,
             Some(("limit", limit)) => choices.limit = limit.parse().unwrap_or(0),
+            Some(("video-bitrate", rate)) => choices.video.ideal = rate.parse().unwrap_or(0),
+            Some(("highest-video-bitrate", rate)) => {
+                choices.video.most = rate.parse().unwrap_or(0);
+            }
             Some(("less-data", "yes")) => choices.less_data = true,
             Some(("numbers", "show")) => choices.shows_numbers = true,
             Some(("metrics", chosen)) => choices.metrics = Metrics::parse(chosen),
@@ -284,6 +288,12 @@ fn print_choices(choices: &Choices) -> String {
     }
     if choices.limit > 0 {
         text += &format!("limit {}\n", choices.limit);
+    }
+    if choices.video.ideal > 0 {
+        text += &format!("video-bitrate {}\n", choices.video.ideal);
+    }
+    if choices.video.most > 0 {
+        text += &format!("highest-video-bitrate {}\n", choices.video.most);
     }
     if choices.less_data {
         text += "less-data yes\n";
@@ -349,6 +359,7 @@ fn write(name: &str, content: impl AsRef<[u8]>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fae_protocol::VideoRate;
     use fae_protocol::link::{Link, Place as Address};
 
     #[test]
@@ -389,6 +400,10 @@ mod tests {
             size: Some((1920, 1080)),
             all_pixels: true,
             limit: 5000,
+            video: VideoRate {
+                ideal: 8000,
+                most: 14_000,
+            },
             less_data: true,
             shows_numbers: true,
             metrics: Metrics::parse("delay,cpu"),

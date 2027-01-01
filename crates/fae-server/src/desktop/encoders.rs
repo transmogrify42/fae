@@ -361,8 +361,9 @@ pub struct Encoder {
     connection_now: Connection,
 }
 
-/// The original pixels of up to so many blocks are sent instead of a video. They take less time than
-/// encoding all of it, and usually no more than 100 kB.
+/// The original pixels of up to so many blocks are sent instead of a video. They take less time than encoding all of
+/// it, and usually no more than 100 kB. The first change after a while may take that much on fast connections, but
+/// the small part of a film that moves may not: the next pictures would have to wait for it.
 const FEW: usize = 512;
 /// On slower connections, they also have to fit into this part of what may be sent now. A letter fits everywhere.
 const PART: usize = 4;
@@ -510,7 +511,7 @@ impl Encoder {
         self.was_small = false;
         self.color_to_follow = None;
         if !whole && !only_data && !was_video && unsent > 0 {
-            let most = if is_fast { usize::MAX } else { largest / PART };
+            let most = if is_fast { largest } else { largest / PART };
             if let Some(strips) = (self.exact).changes(&self.data.converted()?.pixels, most)? {
                 self.was_small = true;
                 return Ok(Video {
@@ -789,6 +790,28 @@ mod tests {
         ));
         assert!(*picture.details().unwrap() == encoder.details.shown);
         assert!(!encoder.settle());
+    }
+
+    #[test]
+    fn a_small_part_of_a_film_stays_a_video_on_a_fast_connection() {
+        let (_, data) = X264::new(SIZE, 60, Connection::Usual).unwrap();
+        let mut encoder = Encoder::new(SIZE, 60, data, Connection::Usual).unwrap();
+        encoder.suit(FAST).unwrap();
+        let now = Instant::now();
+        let mut is_small = |number, largest, now| {
+            // Only the last lines move.
+            encoder
+                .load(&mut noise(number, 330 * 200 * 4), now)
+                .unwrap();
+            encoder.show(number == 0, largest, false, now).unwrap();
+            encoder.was_small()
+        };
+        assert!(!is_small(0, usize::MAX, now));
+        let later = now + STILL_A_VIDEO;
+        // After a while, there is room for all of it.
+        assert!(is_small(1, 1_000_000, later));
+        // In a video there isn't.
+        assert!(!is_small(2, 5_000, later));
     }
 
     #[test]

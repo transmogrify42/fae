@@ -6,7 +6,13 @@
 //! by step, up to what it needs to look good.
 
 use super::Size;
+use fae_protocol::VideoRate;
+use serde::Deserialize;
 use std::collections::VecDeque;
+use std::fs;
+use std::io::ErrorKind;
+use std::num::NonZeroU16;
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 /// What a video may use in kilobits per second, and the most for a short time.
@@ -37,6 +43,43 @@ impl Limits {
             ideal: between(FULL_HD.ideal, ULTRA_HD.ideal),
             most: between(FULL_HD.most, ULTRA_HD.most),
         }
+    }
+
+    /// With what someone has chosen instead, and never more than the administrator allows.
+    pub fn with(self, chosen: VideoRate, allowed: Option<u32>) -> Self {
+        let or = |chosen: u32, usual| if chosen == 0 { usual } else { chosen };
+        let most = match chosen.most {
+            // Whoever only wants a higher ideal doesn't want it cut off.
+            0 => self.most.max(chosen.ideal),
+            most => most,
+        };
+        let most = most.min(allowed.unwrap_or(u32::MAX)).max(LOWEST as u32);
+        Self {
+            ideal: or(chosen.ideal, self.ideal).clamp(LOWEST as u32, most),
+            most,
+        }
+    }
+}
+
+/// What the administrator decides about video.
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+pub struct Settings {
+    /// In megabits per second. Nobody gets more.
+    highest_bitrate: Option<NonZeroU16>,
+}
+
+impl Settings {
+    /// Returns the most that video may take, in kilobits per second. None if nobody has decided that.
+    pub fn allowed(file: &Path) -> Result<Option<u32>, String> {
+        let settings: Self = match fs::read_to_string(file) {
+            Ok(text) => toml::from_str(&text).map_err(|reason| reason.to_string()),
+            Err(reason) if reason.kind() == ErrorKind::NotFound => Ok(Self::default()),
+            Err(reason) => Err(reason.to_string()),
+        }
+        .map_err(|reason| format!("Can't use {}: {reason}", file.display()))?;
+        let highest = settings.highest_bitrate;
+        Ok(highest.map(|megabits| u32::from(megabits.get()) * 1000))
     }
 }
 
@@ -918,6 +961,23 @@ mod tests {
         assert!(!rate.is_low());
         let longer = rate.lately.iter().map(|picture| picture.late);
         assert!(longer.fold(0.0, f64::max) < 0.003);
+    }
+
+    #[test]
+    fn people_choose_their_video_up_to_what_the_administrator_allows() {
+        let with = |ideal, most, allowed| {
+            let limits = FULL_HD.with(VideoRate { ideal, most }, allowed);
+            (limits.ideal, limits.most)
+        };
+        assert_eq!(with(0, 0, None), (10_000, 14_000));
+        assert_eq!(with(6_000, 0, None), (6_000, 14_000));
+        assert_eq!(with(20_000, 0, None), (20_000, 20_000));
+        assert_eq!(with(0, 8_000, None), (8_000, 8_000));
+        assert_eq!(with(20_000, 35_000, Some(12_000)), (12_000, 12_000));
+        assert_eq!(with(0, 0, Some(5_000)), (5_000, 5_000));
+        // Anyone can send anything.
+        assert_eq!(with(1, 1, None), (100, 100));
+        assert_eq!(with(u32::MAX, 1, None), (100, 100));
     }
 
     #[test]

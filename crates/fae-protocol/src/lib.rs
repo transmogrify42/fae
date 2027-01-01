@@ -200,6 +200,15 @@ impl Monitor {
     }
 }
 
+/// How much video may take, in kilobits per second. Zero leaves it to the desktop.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct VideoRate {
+    /// What it takes if the connection carries that.
+    pub ideal: u32,
+    /// What it may take for a moment, when much changes.
+    pub most: u32,
+}
+
 /// A message from a client.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ToServer<'a> {
@@ -283,6 +292,7 @@ pub enum ToServer<'a> {
     Clippings(Clippings<'a>),
     /// The most that pictures may take, in kilobits per second. Zero for no limit.
     Limit(u32),
+    Video(VideoRate),
     /// What keys type, from a client that only learns that from pressing them.
     Characters(Vec<Character>),
     AreYouThere,
@@ -1641,6 +1651,13 @@ impl Received {
             Which::ShowFace(filmed) => ToServer::ShowFace(Filmed::read(filmed?)?),
             Which::Clippings(what) => ToServer::Clippings(read_clippings(what?)?),
             Which::Limit(limit) => ToServer::Limit(limit),
+            Which::Video(rate) => {
+                let rate = rate?;
+                ToServer::Video(VideoRate {
+                    ideal: rate.get_ideal(),
+                    most: rate.get_most(),
+                })
+            }
             Which::AreYouThere(()) => ToServer::AreYouThere,
             Which::Text(text) => ToServer::Text(text?.to_str()?),
             Which::Characters(characters) => {
@@ -2284,6 +2301,11 @@ impl ToServer<'_> {
             Self::ShowFace(filmed) => filmed.write(message.init_show_face()),
             Self::Clippings(ref what) => write_clippings(what, message.init_clippings()),
             Self::Limit(limit) => message.set_limit(limit),
+            Self::Video(rate) => {
+                let mut video = message.init_video();
+                video.set_ideal(rate.ideal);
+                video.set_most(rate.most);
+            }
             Self::AreYouThere => message.set_are_you_there(()),
             Self::Text(text) => message.set_text(text),
             Self::Characters(ref characters) => {
@@ -3013,6 +3035,10 @@ mod tests {
                 data: &[8; 9000],
             }),
             ToServer::Limit(5000),
+            ToServer::Video(VideoRate {
+                ideal: 8000,
+                most: 12_000,
+            }),
             ToServer::AreYouThere,
             ToServer::Text("\u{65e5}\u{672c}"),
             ToServer::SetAccess {

@@ -38,6 +38,8 @@ const KEPT = {
   resolution: "resolution",
   sharp: "sharp",
   limit: "limit",
+  ideal: "video bitrate",
+  most: "highest video bitrate",
   less: "less data",
   muted: "muted",
   scrolling: "scroll speed",
@@ -62,6 +64,9 @@ export class Settings {
   #resolution = this.#find<HTMLSelectElement>("resolution");
   #sharp = this.#find<HTMLInputElement>("sharp");
   #limit = this.#find<HTMLSelectElement>("limit");
+  /** For video, the usual bitrate and the highest. */
+  #ideal = this.#find<HTMLSelectElement>("video-ideal");
+  #most = this.#find<HTMLSelectElement>("video-most");
   #less = this.#find<HTMLInputElement>("less");
   #sound = this.#find<HTMLInputElement>("sound");
   #ways = [...this.#window.querySelectorAll<HTMLInputElement>("[name=way]")];
@@ -97,10 +102,13 @@ export class Settings {
     this.#setUpScrolling();
     this.#resolution.value = localStorage.getItem(KEPT.resolution) ?? "";
     this.#limit.value = localStorage.getItem(KEPT.limit) ?? "0";
+    this.#ideal.value = localStorage.getItem(KEPT.ideal) ?? "0";
+    this.#most.value = localStorage.getItem(KEPT.most) ?? "0";
     // An older page can have kept something that isn't there anymore.
-    for (const list of [this.#resolution, this.#limit]) {
+    for (const list of [this.#resolution, this.#limit, this.#ideal, this.#most]) {
       list.selectedIndex = Math.max(0, list.selectedIndex);
     }
+    this.#fitMost();
     this.#sharp.checked = localStorage.getItem(KEPT.sharp) !== null;
     this.#less.checked = localStorage.getItem(KEPT.less) !== null;
 
@@ -119,6 +127,14 @@ export class Settings {
       localStorage.setItem(KEPT.limit, this.#limit.value);
       this.#sayLimits();
     });
+    for (const list of [this.#ideal, this.#most]) {
+      list.addEventListener("change", () => {
+        this.#fitMost();
+        localStorage.setItem(KEPT.ideal, this.#ideal.value);
+        localStorage.setItem(KEPT.most, this.#most.value);
+        this.#sayVideo();
+      });
+    }
     this.#less.addEventListener("change", () => {
       keep(KEPT.less, this.#less.checked);
       this.#sayLimits();
@@ -340,6 +356,23 @@ export class Settings {
     if (this.#limit.value !== "0" || this.#less.checked) {
       this.#sayLimits();
     }
+    if (this.#ideal.value !== "0" || this.#most.value !== "0") {
+      this.#sayVideo();
+    }
+  }
+
+  /** The highest bitrate can't be lower than the usual one. */
+  #fitMost(): void {
+    for (const option of this.#most.options) {
+      option.hidden = option.value !== "0" && Number(option.value) < Number(this.#ideal.value);
+    }
+    if (this.#most.selectedOptions[0]?.hidden === true) {
+      this.#most.value = "0";
+    }
+  }
+
+  #sayVideo(): void {
+    this.#tell({ does: "video", ideal: Number(this.#ideal.value), most: Number(this.#most.value) });
   }
 
   #sayLimits(): void {

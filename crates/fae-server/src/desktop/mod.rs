@@ -40,7 +40,7 @@ mod noting;
 mod packets;
 pub(crate) mod policies;
 mod portrait;
-mod rate;
+pub(crate) mod rate;
 pub(crate) mod recordings;
 pub(crate) mod records;
 pub(crate) mod remote;

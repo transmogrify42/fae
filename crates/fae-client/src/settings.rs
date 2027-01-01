@@ -14,7 +14,7 @@ use egui::{
     RichText, Role, ScrollArea, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 use fae_load::Load;
-use fae_protocol::{Limit, Look, Quality};
+use fae_protocol::{Limit, Look, Quality, VideoRate};
 use std::time::{Duration, Instant};
 
 /// What most monitors have.
@@ -32,6 +32,9 @@ const SIZES: [(u16, u16); 9] = [
 
 /// In megabits per second.
 const LIMITS: [u32; 5] = [50, 20, 10, 5, 2];
+/// For video, the usual and the highest.
+const IDEALS: [u32; 7] = [30, 20, 15, 10, 8, 5, 2];
+const MOSTS: [u32; 7] = [50, 35, 20, 14, 10, 5, 2];
 
 /// How often to look how the picture arrives, while someone sees it.
 const LOOK: Duration = Duration::from_secs(1);
@@ -72,6 +75,7 @@ pub struct Choices {
     pub all_pixels: bool,
     /// In kilobits per second. Zero for none.
     pub limit: u32,
+    pub video: VideoRate,
     pub less_data: bool,
     /// Keeps the frame rate and the like in view.
     pub shows_numbers: bool,
@@ -678,6 +682,21 @@ impl Settings {
         let all = std::iter::once(0).chain(LIMITS.map(|limit| limit * 1000));
         let about = "Sets the most data Fae may use per second";
         choice(ui, "Connection speed limit", about, limit, all, name);
+        let name = |rate: u32| match rate {
+            0 => "Automatic".to_owned(),
+            rate => format!("{} Mbit/s", rate / 1000),
+        };
+        let VideoRate { ideal, most } = &mut choices.video;
+        let all = std::iter::once(0).chain(IDEALS.map(|rate| rate * 1000));
+        let about = "Sets how much data video uses if your connection allows it";
+        choice(ui, "Video bitrate", about, ideal, all, name);
+        if *most < *ideal {
+            *most = 0;
+        }
+        let all = std::iter::once(0).chain(MOSTS.map(|rate| rate * 1000));
+        let all = all.filter(|rate| *rate == 0 || rate >= ideal);
+        let about = "Sets the most data video may use when a lot is moving";
+        choice(ui, "Highest video bitrate", about, most, all, name);
         let about = "Reduces network bandwidth by lowering the image quality";
         switch(ui, "Use less data", about, &mut choices.less_data);
         ui.add_space(12.0);

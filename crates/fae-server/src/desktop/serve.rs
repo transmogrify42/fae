@@ -10,6 +10,7 @@ use super::network::{self, Port};
 use super::noting;
 use super::policies::Policies;
 use super::portrait;
+use super::rate;
 use super::recordings::Store;
 use super::records::{Claim, Record};
 use super::screen::Screen;
@@ -19,7 +20,7 @@ use super::{Desktop, Drawing, Network, Options};
 use fae_protocol::ToClient;
 use std::error::Error;
 use std::io::{ErrorKind, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -173,6 +174,7 @@ impl Running {
         let name = options.name.as_ref().map(ToString::to_string);
         let policies = Policies::load(display, name.as_deref())?;
         let viewers = Viewers::new(size, wake, policies, audit);
+        viewers.allow_video(rate::Settings::allowed(Path::new(system::VIDEO))?);
         portrait::find(viewers.clone());
         if options.is_managed {
             let viewers = viewers.clone();

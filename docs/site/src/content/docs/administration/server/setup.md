@@ -83,6 +83,16 @@ Ending closes the programs and frees their memory. Unsaved work is lost, and nob
 
 Both times start when the last person disconnects, and changes to the file apply within seconds. Anyone can also set times for their own virtual desktops, in `~/.config/fae/idle.toml`. If both files set a time, the shorter one counts.
 
+## Video bitrate
+
+Everyone can [choose how much data video uses](/fae/desktops/display/#video-bitrate). To set a maximum for all virtual desktops on the server, write it into this file, in Mbit/s:
+
+```toml title="/etc/fae/video.toml"
+highest-bitrate = 12
+```
+
+It applies to virtual desktops that start after that. People can still choose a higher value in their settings, but don't get more. The maximum doesn't apply to still pictures, which Fae sharpens when nothing moves.
+
 ## Removal
 
 To stop offering virtual desktops to everyone, for example before you uninstall Fae, run:

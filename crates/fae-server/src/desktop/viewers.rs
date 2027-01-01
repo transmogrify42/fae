@@ -37,7 +37,7 @@ pub use connecting::{Connected, Kind, News, PortNews};
 use copying::Copied;
 use fae_protocol::link::Secret;
 use fae_protocol::{
-    Access, App, Fit, Format, Limit, Look, Monitor, Picture, Problem, Quality, ToClient,
+    Access, App, Fit, Format, Limit, Look, Monitor, Picture, Problem, Quality, ToClient, VideoRate,
 };
 use filming::Camera;
 pub use filming::Shot;
@@ -150,6 +150,8 @@ struct List {
     looks: Vec<agents::Look>,
     /// The desktop's size.
     size: Size,
+    /// The most that the administrator allows for video, in kilobits per second.
+    allowed: Option<u32>,
     next: u64,
     /// The number of the next channel.
     next_channel: u32,
@@ -244,6 +246,8 @@ struct Viewer {
     wants_less_next: bool,
     /// The most that this person allows, in kilobits per second. Zero for no limit.
     limit: u32,
+    /// How much video they want.
+    video: VideoRate,
     /// How the others see their pointer.
     look: Look,
     /// How large a desktop they can see.
@@ -410,7 +414,8 @@ impl List {
         let decided = [Group::Main, Group::Slow(Format::H264)];
         let rest = self.viewers.iter_mut();
         for viewer in rest.filter(|viewer| decided.contains(&viewer.group)) {
-            let is_limited = viewer.limit > 0 && f64::from(viewer.limit) < best;
+            let chosen = [viewer.limit, viewer.video.ideal, viewer.video.most];
+            let is_limited = (chosen.into_iter()).any(|most| most > 0 && f64::from(most) < best);
             if is_limited {
                 if viewer.group == Group::Main {
                     viewer.join(Group::Slow(Format::H264));
@@ -462,6 +467,7 @@ impl Viewers {
             removed_agents: Vec::new(),
             looks: Vec::new(),
             size,
+            allowed: None,
             // Zero is nobody.
             next: 1,
             next_channel: 0,
@@ -667,6 +673,7 @@ impl Viewers {
             wants_less: false,
             wants_less_next: false,
             limit: 0,
+            video: VideoRate::default(),
             look: Look::default(),
             room: None,
             knows_fit: Fit::default(),
@@ -729,9 +736,9 @@ impl Viewers {
     pub fn choose(&self, group: Group, mark: Option<&Watermark>) -> Option<Next> {
         let now = Instant::now();
         let mut list = self.list();
-        let limits = Limits::of(list.size);
+        let (limits, allowed) = (Limits::of(list.size), list.allowed);
         for viewer in list.viewers.iter_mut().filter(|v| v.group == group) {
-            viewer.rate.prepare(limits, now);
+            viewer.rate.prepare(limits.with(viewer.video, allowed), now);
             viewer.is_next = viewer.is_ready(now) && viewer.member.mark.as_ref() == mark;
         }
         let next = |viewer: &&Viewer| viewer.group == group && viewer.is_next;
@@ -1003,6 +1010,20 @@ impl Viewers {
             viewer.limit = kilobits_per_second;
         }
         list.choose_format(id);
+    }
+
+    /// How much video this person wants from now on.
+    pub fn want_video(&self, id: u64, rate: VideoRate) {
+        let mut list = self.list();
+        if let Some(viewer) = list.find_mut(id) {
+            viewer.video = rate;
+        }
+        list.choose_format(id);
+    }
+
+    /// What the administrator allows for video, in kilobits per second.
+    pub fn allow_video(&self, allowed: Option<u32>) {
+        self.list().allowed = allowed;
     }
 
     pub fn tell_everyone(&self, message: &ToClient) {
@@ -1325,6 +1346,26 @@ pub(super) mod tests {
         drop(other);
         assert!(!have_slow(&viewers));
         assert_eq!(rate(Group::Main), 2_000);
+    }
+
+    #[test]
+    fn video_is_as_each_person_wants_it() {
+        let viewers = nobody();
+        let (saving, _messages) = join(&viewers);
+        let (ideal, most) = (2_000, 3_000);
+        viewers.want_video(saving.id, VideoRate { ideal, most });
+        let rates = |group| {
+            let next = viewers.choose(group, None).unwrap();
+            (next.kilobits_per_second, next.most)
+        };
+        assert_eq!(rates(Group::Main), (2_000, 3_000));
+        // Nobody else gets less because of that.
+        let (_other, _other_messages) = join(&viewers);
+        assert!(have_slow(&viewers));
+        assert_eq!(rates(SLOW_GROUP), (2_000, 3_000));
+        assert_eq!(rates(Group::Main).0, 5_000);
+        viewers.allow_video(Some(1_000));
+        assert_eq!(rates(Group::Main), (1_000, 1_000));
     }
 
     #[test]

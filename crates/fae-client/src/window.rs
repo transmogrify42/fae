@@ -35,7 +35,7 @@ use crate::ui::Layer;
 use egui::ColorImage;
 use egui_winit::accesskit_winit;
 use fae_protocol::saving::downloads;
-use fae_protocol::{Access, Monitor, Person, Received, STILL_DOWN, ToServer, Told};
+use fae_protocol::{Access, Monitor, Person, Received, STILL_DOWN, ToServer, Told, VideoRate};
 use image::{ImageFormat, RgbaImage};
 use std::collections::HashSet;
 use std::io::Cursor;
@@ -1567,6 +1567,9 @@ impl App {
         if new.limit != old.limit {
             self.remote.send(ToServer::Limit(new.limit));
         }
+        if new.video != old.video {
+            self.remote.send(ToServer::Video(new.video));
+        }
         if new.less_data != old.less_data {
             self.remote.send(ToServer::LessData(new.less_data));
         }
@@ -2120,6 +2123,9 @@ impl App {
                 self.play();
                 if self.choices.limit > 0 {
                     self.remote.send(ToServer::Limit(self.choices.limit));
+                }
+                if self.choices.video != VideoRate::default() {
+                    self.remote.send(ToServer::Video(self.choices.video));
                 }
                 if self.choices.less_data {
                     self.remote.send(ToServer::LessData(true));

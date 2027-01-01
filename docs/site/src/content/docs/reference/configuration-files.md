@@ -27,6 +27,7 @@ An administrator writes these files. They count for everyone on the server:
 | `/etc/fae/gateways.toml` | Gateways that can sign people in on this server. Created by `fae service trust` |
 | `/etc/fae/pools.toml` | [Desktop types](/fae/administration/server/desktop-types/) |
 | `/etc/fae/recordings.toml` | [Recordings](/fae/administration/security/recording-settings/) |
+| `/etc/fae/video.toml` | [Highest video bitrate](/fae/administration/server/setup/#video-bitrate) |
 | `/etc/fae/history.toml` | [History in the admin console](/fae/administration/server/admin-console/#usage-history) |
 | `/etc/fae/idle.toml` | When to suspend and end [unused virtual desktops](/fae/administration/server/setup/#unused-virtual-desktops) |
 | `/etc/pam.d/fae` | How passwords are checked, and who can sign in |

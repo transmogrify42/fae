@@ -523,6 +523,7 @@ async fn listen(
             ToServer::DecodesAv1(can) => viewers.decodes_av1(id, can),
             ToServer::ScreenRate(rate) => viewers.has_screen(id, rate),
             ToServer::Limit(limit) => viewers.limit(id, limit),
+            ToServer::Video(rate) => viewers.want_video(id, rate),
             ToServer::Key { code, down } => {
                 held.press(
                     Pressed::Key(code),
