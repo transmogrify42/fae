@@ -305,17 +305,28 @@ impl Memory {
 
     /// Copies these rows off the GPU, without gaps between them.
     pub fn download(&self, rows: Range<usize>, bytes: &mut [u8]) -> Result<(), String> {
+        self.download_part(0..self.width, rows, bytes)
+    }
+
+    /// Copies only these bytes of each of these rows, without gaps between them.
+    pub(crate) fn download_part(
+        &self,
+        columns: Range<usize>,
+        rows: Range<usize>,
+        bytes: &mut [u8],
+    ) -> Result<(), String> {
         assert!(rows.start <= rows.end && rows.end <= self.height);
-        assert_eq!(bytes.len(), self.width * rows.len());
+        assert!(columns.start <= columns.end && columns.end <= self.width);
+        assert_eq!(bytes.len(), columns.len() * rows.len());
         self.context.copy(&Copy {
             from_y: rows.start,
             from_type: MEMORYTYPE_DEVICE,
-            from_device: self.address,
+            from_device: self.address + columns.start as Address,
             from_pitch: self.pitch,
             to_type: MEMORYTYPE_HOST,
             to_host: bytes.as_mut_ptr().cast(),
-            to_pitch: self.width,
-            width: self.width,
+            to_pitch: columns.len(),
+            width: columns.len(),
             height: rows.len(),
             ..NOTHING
         })

@@ -24,7 +24,7 @@ use super::clippings::Collector;
 use super::keys::Grant;
 use super::mark::Watermark;
 use super::policies::{self, Policies};
-use super::rate::{PLENTY, Pace, Rate};
+use super::rate::{Limits, PLENTY, Pace, Rate};
 use super::system::Wake;
 use super::timing::Timing;
 use crate::identity;
@@ -69,16 +69,11 @@ pub enum Group {
     /// Usually everyone.
     Main,
     /// Those whose connection is much worse than the best one. Pictures for that would hold
-    /// theirs up for seconds. With AV1, it is everyone whose connection is bad in itself.
+    /// theirs up for seconds. With AV1, it is everyone who wants less data.
     Slow(Format),
     /// Only this viewer, whose watermark differs from that of the others.
     Own(u64, Format),
 }
-
-/// Whoever can decode AV1 gets it if their connection carries less than this when they join, in kilobits
-/// per second. If someone else joins later, they keep it unless it carries `PLENTY` by then. Encoding it takes several times as long as H.264, but with this
-/// little, text stays readable only with AV1.
-const LITTLE: u32 = 10_000;
 
 /// It isn't used with fewer processors than this.
 const PROCESSORS: usize = 4;
@@ -223,8 +218,6 @@ struct Viewer {
     member: Member,
     group: Group,
     messages: mpsc::Sender<Arc<[u8]>>,
-    /// Pictures on their way, oldest first.
-    on_the_way: VecDeque<Sent>,
     rate: Rate,
     pace: Pace,
     arriving: Timing,
@@ -265,40 +258,27 @@ struct Lately {
     bytes: usize,
 }
 
-struct Sent {
-    number: u64,
-    bytes: usize,
-    /// Nothing else was on its way.
-    alone: bool,
-    /// It is the first large one for a while, so nobody knows whether the connection is still as fast.
-    is_trial: bool,
-    at: Instant,
-}
-
 /// What the next picture has to be like.
 #[derive(Debug, PartialEq)]
 pub struct Next {
     /// Whether it must be possible to decode it without the ones before it.
     pub whole: bool,
     pub kilobits_per_second: u32,
+    /// What it may use for a short time.
+    pub most: u32,
     /// The same if it is only the original pixels of a still picture.
     pub for_still: u32,
-    /// How many bytes fit on their way without waiting long. None if nobody's connection has a limit.
-    pub room: Option<usize>,
     /// Everyone who gets it wants only `Picture::data`.
     pub only_data: bool,
 }
 
 impl Viewer {
     fn is_ready(&self, now: Instant) -> bool {
-        let oldest = self.on_the_way.front();
-        self.pace.is_ready(now)
-            && oldest.is_none_or(|sent| !self.rate.is_late(now.duration_since(sent.at)))
-            && !self.on_the_way.iter().any(|sent| sent.is_trial)
+        self.pace.is_ready(now) && self.rate.is_ready(now)
     }
 
     fn kilobits_per_second(&self) -> u32 {
-        let rate = self.rate.kilobits_per_second;
+        let rate = self.rate.kilobits_per_second();
         if self.limit > 0 {
             rate.min(self.limit)
         } else {
@@ -306,24 +286,16 @@ impl Viewer {
         }
     }
 
-    fn room(&self) -> Option<usize> {
-        let on_the_way = self.on_the_way.iter().map(|sent| sent.bytes).sum();
-        self.rate.room(on_the_way)
-    }
-
     /// Whether their connection can carry more pictures than usual.
     fn has_room_for_more(&self) -> bool {
         !self.rate.is_below(FOR_FAST_SCREENS) && (self.limit == 0 || self.limit >= FOR_FAST_SCREENS)
     }
 
-    /// Only when they or someone else joins, or when they change a setting for it.
+    /// AV1 needs less for most things. But on slow connections, H.264 shows several times as many pictures: it is
+    /// encoded faster, and a completely new picture takes far less.
     fn choose_format(&mut self, may_have_av1: bool) {
-        let has_av1 = self.format == Format::Av1;
-        let may_have_av1 = may_have_av1 || has_av1;
-        let little = if has_av1 { PLENTY } else { LITTLE };
-        let is_little = self.rate.is_below(little) || self.limit > 0 && self.limit < little;
-        let wants_av1 = is_little || self.wants_less;
-        self.format = if may_have_av1 && self.decodes_av1 && wants_av1 {
+        let may_have_av1 = may_have_av1 || self.format == Format::Av1;
+        self.format = if may_have_av1 && self.decodes_av1 && self.wants_less {
             Format::Av1
         } else {
             Format::H264
@@ -456,7 +428,7 @@ impl Drop for Joined {
         let left = list.viewers.extract_if(.., |viewer| viewer.id == self.id);
         // They can also have been removed before.
         if let Some(viewer) = left.last() {
-            let rate = viewer.rate.kilobits_per_second / 1000;
+            let rate = viewer.rate.kilobits_per_second() / 1000;
             log!("Sending and confirming: {}", viewer.arriving);
             log!("The connection carried up to {rate} Mbit/s");
             self.viewers.has_left(&viewer.member);
@@ -663,8 +635,7 @@ impl Viewers {
         self.has_joined(&member);
         // Everyone in the main group needs a whole picture now anyway.
         let may_have_av1 = list.may_have_av1();
-        let others = list.viewers.iter_mut();
-        for viewer in others.filter(|viewer| !viewer.rate.is_checking()) {
+        for viewer in &mut list.viewers {
             viewer.choose_format(may_have_av1);
         }
         list.viewers.push(Viewer {
@@ -672,7 +643,6 @@ impl Viewers {
             member,
             group: Group::Main,
             messages,
-            on_the_way: VecDeque::new(),
             rate: Rate::new(Instant::now()),
             pace: Pace::new(Instant::now()),
             arriving: Timing::default(),
@@ -749,7 +719,9 @@ impl Viewers {
     pub fn choose(&self, group: Group, mark: Option<&Watermark>) -> Option<Next> {
         let now = Instant::now();
         let mut list = self.list();
+        let limits = Limits::of(list.size);
         for viewer in list.viewers.iter_mut().filter(|v| v.group == group) {
+            viewer.rate.suit(limits);
             viewer.is_next = viewer.is_ready(now) && viewer.member.mark.as_ref() == mark;
         }
         let next = |viewer: &&Viewer| viewer.group == group && viewer.is_next;
@@ -758,8 +730,10 @@ impl Viewers {
         let alone = list.rate_for_tapes().filter(|_| is_taped);
         let rate = next().map(Viewer::kilobits_per_second).max().or(alone)?;
         // In the main group nobody has a limit below that.
-        let limits = next().map(|viewer| viewer.limit).filter(|&limit| limit > 0);
-        let rate = limits.fold(rate, u32::min);
+        let own = next().map(|viewer| viewer.limit).filter(|&limit| limit > 0);
+        let rate = own.clone().fold(rate, u32::min);
+        let most = next().map(|viewer| viewer.rate.most()).max();
+        let most = own.fold(most.unwrap_or(rate), u32::min);
         // Nobody has to wait for what only someone else can get so fast.
         let still = next().map(|viewer| match viewer.limit {
             0 => viewer.rate.for_still(),
@@ -768,7 +742,7 @@ impl Viewers {
         let next = Next {
             whole: is_taped && list.tapes.like_whole() || next().any(|viewer| viewer.needs_whole),
             kilobits_per_second: rate,
-            room: next().filter_map(Viewer::room).min(),
+            most: most.max(rate),
             for_still: still.min().map_or(rate, |still| still.max(rate)),
             only_data: !(is_taped && list.tapes.are_on()) && next().all(|viewer| viewer.wants_less),
         };
@@ -821,7 +795,8 @@ impl Viewers {
                 return true;
             }
             let rate = f64::from(viewer.kilobits_per_second());
-            if group == Group::Main && !viewer.is_next && rate <= too_slow {
+            let is_slow = !viewer.is_next || viewer.rate.is_below(too_slow as u32);
+            if group == Group::Main && is_slow && rate <= too_slow {
                 viewer.join(Group::Slow(Format::H264));
                 return true;
             }
@@ -841,14 +816,7 @@ impl Viewers {
                 &complete
             };
             viewer.pace.sent(now);
-            let alone = viewer.on_the_way.is_empty();
-            viewer.on_the_way.push_back(Sent {
-                number,
-                bytes: message.len(),
-                alone,
-                is_trial: viewer.rate.is_trial(message.len(), now),
-                at: now,
-            });
+            viewer.rate.sent(number, message.len(), now);
             viewer.messages.try_send(Arc::clone(message)).is_ok()
         });
     }
@@ -860,28 +828,20 @@ impl Viewers {
         list.cursor = Some(message);
     }
 
-    /// Notes that a viewer has this picture and all before it. It had `waited` there until it was
-    /// decoded.
-    pub fn arrived(&self, id: u64, number: u64, waited: Duration) {
+    /// Notes that a viewer has this picture and all before it, since this time by their own clock. It had `waited`
+    /// there until it was decoded.
+    pub fn arrived(&self, id: u64, number: u64, there: Option<Duration>, waited: Duration) {
         let mut list = self.list();
         let Some(viewer) = list.find_mut(id) else {
             return;
         };
         let now = Instant::now();
-        let was_checking = viewer.rate.is_checking();
         viewer.pace.arrived(waited, now);
-        while let Some(sent) = viewer.on_the_way.pop_front_if(|sent| sent.number <= number) {
-            let took = now.duration_since(sent.at);
-            let waited = waited.min(took);
-            viewer
-                .rate
-                .arrived(sent.bytes, took - waited, sent.alone, now);
+        let (pictures, bytes, took) = viewer.rate.arrived(number, there, waited, now);
+        if pictures > 0 {
             viewer.arriving.add(took);
-            viewer.lately.pictures += 1;
-            viewer.lately.bytes += sent.bytes;
-        }
-        if was_checking && !viewer.rate.is_checking() {
-            list.choose_format(id);
+            viewer.lately.pictures += pictures;
+            viewer.lately.bytes += bytes;
         }
         drop(list);
         self.wake();
@@ -1066,7 +1026,7 @@ impl Viewers {
                 "address": viewer.member.client.origin.map(|origin| origin.to_string()),
                 "kilobits": (bytes as f64 / 125.0 / seconds) as u64,
                 "pictures": (f64::from(pictures) / seconds * 10.0).round() / 10.0,
-                "milliseconds": viewer.rate.fastest().as_millis() as u64,
+                "milliseconds": viewer.rate.round_trip().as_millis() as u64,
             })
         });
         let people: Vec<_> = people.collect();
@@ -1171,13 +1131,13 @@ pub(super) mod tests {
         let (slow, _slow_messages) = join(&viewers);
         let (fast, _fast_messages) = join(&viewers);
         send(&viewers, 1, true);
-        viewers.arrived(fast.id, 1, Duration::ZERO);
-        std::thread::sleep(Duration::from_millis(70));
+        viewers.arrived(fast.id, 1, None, Duration::ZERO);
+        std::thread::sleep(Duration::from_millis(130));
 
         assert_eq!(viewers.whole_needed(Group::Main), Some(false));
         send(&viewers, 2, false);
-        viewers.arrived(fast.id, 2, Duration::ZERO);
-        viewers.arrived(slow.id, 1, Duration::ZERO);
+        viewers.arrived(fast.id, 2, None, Duration::ZERO);
+        viewers.arrived(slow.id, 1, None, Duration::ZERO);
         assert_eq!(viewers.whole_needed(Group::Main), Some(true));
     }
 
@@ -1191,20 +1151,20 @@ pub(super) mod tests {
         let set_rate = |id, rate| {
             let mut list = viewers.list();
             let viewer = list.find_mut(id).unwrap();
-            viewer.rate.kilobits_per_second = rate;
+            viewer.rate = Rate::with(rate);
         };
-        set_rate(fast.id, 50_000);
+        set_rate(fast.id, 10_000);
         send(&viewers, 1, true);
-        viewers.arrived(fast.id, 1, Duration::ZERO);
+        viewers.arrived(fast.id, 1, None, Duration::ZERO);
         assert!(!have_slow(&viewers));
         assert!(to_slow.try_recv().is_ok() && to_fast.try_recv().is_ok());
-        std::thread::sleep(Duration::from_millis(70));
+        std::thread::sleep(Duration::from_millis(130));
         send(&viewers, 2, false);
         assert!(have_slow(&viewers));
 
         // The first group goes on as if nothing had happened.
-        viewers.arrived(slow.id, 1, Duration::ZERO);
-        viewers.arrived(fast.id, 2, Duration::ZERO);
+        viewers.arrived(slow.id, 1, None, Duration::ZERO);
+        viewers.arrived(fast.id, 2, None, Duration::ZERO);
         assert_eq!(viewers.whole_needed(Group::Main), Some(false));
         assert_eq!(viewers.whole_needed(SLOW_GROUP), Some(true));
         let next = viewers.choose(SLOW_GROUP, None).unwrap();
@@ -1213,12 +1173,12 @@ pub(super) mod tests {
         viewers.send_picture(SLOW_GROUP, None, &picture(3, true, &[1]));
         assert!(to_slow.try_recv().is_ok() && to_fast.try_recv().is_err());
 
-        set_rate(slow.id, 40_000);
+        set_rate(slow.id, 8_000);
         assert!(!have_slow(&viewers));
         assert_eq!(viewers.whole_needed(Group::Main), Some(true));
 
         // The same happens if nobody else is left.
-        set_rate(slow.id, 5_000);
+        set_rate(slow.id, 2_000);
         viewers.list().viewers[0].join(SLOW_GROUP);
         assert!(have_slow(&viewers));
         drop(fast);
@@ -1226,74 +1186,77 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn a_bad_connection_gets_av1_if_the_client_can_decode_it() {
+    fn one_slow_connection_lowers_nobody_elses_rate() {
         let viewers = nobody();
-        viewers.list().av1_from = Some(Instant::now());
-        let (ana, _messages) = join(&viewers);
-        let group = || viewers.list().viewers[0].group;
-        let small = Group::Slow(Format::Av1);
-        let expect = |limit, expected| {
-            viewers.limit(ana.id, limit);
-            viewers.groups();
-            assert_eq!(group(), expected, "{limit}");
-        };
-        expect(5_000, Group::Main);
-        viewers.decodes_av1(ana.id, true);
-        expect(0, Group::Main);
-        expect(5_000, small);
-        assert_eq!(viewers.whole_needed(small), Some(true));
-        // It doesn't change back and forth.
-        expect(12_000, small);
-        expect(20_000, Group::Main);
-        expect(12_000, Group::Main);
-        // The same with a watermark that others don't have.
-        let _other = join(&viewers);
-        viewers.list().viewers[0].member.mark = Some(Watermark::Shown("Ana".into()));
-        expect(12_000, Group::Own(ana.id, Format::H264));
-        expect(5_000, Group::Own(ana.id, Format::Av1));
-        // If that takes too long, she keeps it, and nobody else gets it.
-        viewers.give_up_av1();
-        expect(5_000, Group::Own(ana.id, Format::Av1));
-        expect(0, Group::Own(ana.id, Format::H264));
-        expect(5_000, Group::Own(ana.id, Format::H264));
+        let (slow, _to_slow) = join(&viewers);
+        let (fast, _to_fast) = join(&viewers);
+        viewers.list().find_mut(fast.id).unwrap().rate = Rate::with(10_000);
+        {
+            // A small one shows how long the way is. Then 60 KB take half a second.
+            let mut list = viewers.list();
+            let rate = &mut list.find_mut(slow.id).unwrap().rate;
+            let start = Instant::now();
+            rate.show(2_000, 40, start);
+            rate.show(60_000, 520, start + Duration::from_secs(1));
+        }
+        send(&viewers, 1, true);
+        assert!(have_slow(&viewers));
+        let next = viewers.choose(Group::Main, None).unwrap();
+        assert_eq!(next.kilobits_per_second, 10_000);
+        assert!(
+            viewers
+                .choose(SLOW_GROUP, None)
+                .unwrap()
+                .kilobits_per_second
+                < 1_500
+        );
     }
 
     #[test]
-    fn the_format_changes_only_when_someone_joins() {
+    fn leaving_out_a_picture_needs_no_whole_one() {
+        let viewers = nobody();
+        let (_joined, mut sent) = join(&viewers);
+        send(&viewers, 1, true);
+        // It was chosen, but there was no room for a picture.
+        viewers.choose(Group::Main, None).unwrap();
+        assert_eq!(viewers.whole_needed(Group::Main), Some(false));
+        send(&viewers, 2, false);
+        assert!(sent.try_recv().is_ok() && sent.try_recv().is_ok());
+    }
+
+    #[test]
+    fn whoever_wants_less_data_gets_av1_if_the_client_can_decode_it() {
         let viewers = nobody();
         viewers.list().av1_from = Some(Instant::now());
         let (ana, _messages) = join(&viewers);
-        viewers.decodes_av1(ana.id, true);
-        let start = Instant::now();
-        let picture = |bytes, milliseconds| {
-            let mut list = viewers.list();
-            let rate = &mut list.viewers[0].rate;
-            rate.arrived(bytes, Duration::from_millis(milliseconds), true, start);
-        };
-        // Nothing here is large enough to show anything.
-        (0..3).for_each(|_| picture(1_000, 40));
-        let much_later = start + Duration::from_secs(10);
-        let few = Duration::from_millis(40);
-        viewers.list().viewers[0]
-            .rate
-            .arrived(1_000, few, true, much_later);
-        let group = || {
-            viewers.groups();
-            viewers.list().viewers[0].group
-        };
-        let get_slow = || {
-            let mut list = viewers.list();
-            list.viewers[0].rate = Rate::new(start);
-            for (bytes, milliseconds) in [(60_000, 520), (2_000, 40), (2_000, 40)] {
-                let took = Duration::from_millis(milliseconds);
-                list.viewers[0].rate.arrived(bytes, took, true, start);
+        let small = Group::Slow(Format::Av1);
+        let expect = |less, expected| {
+            {
+                let mut list = viewers.list();
+                list.viewers[0].wants_less = less;
+                list.choose_format(ana.id);
             }
-            assert!(list.viewers[0].rate.is_below(LITTLE));
+            viewers.groups();
+            assert_eq!(viewers.list().viewers[0].group, expected, "{less}");
         };
-        get_slow();
-        assert_eq!(group(), Group::Main);
-        let _ben = join(&viewers);
-        assert_eq!(group(), Group::Slow(Format::Av1));
+        expect(true, Group::Main);
+        viewers.decodes_av1(ana.id, true);
+        expect(false, Group::Main);
+        // A slow connection is no reason.
+        viewers.list().viewers[0].rate = Rate::with(1_000);
+        expect(false, Group::Main);
+        expect(true, small);
+        assert_eq!(viewers.whole_needed(small), Some(true));
+        // The same with a watermark that others don't have.
+        let _other = join(&viewers);
+        viewers.list().viewers[0].member.mark = Some(Watermark::Shown("Ana".into()));
+        expect(false, Group::Own(ana.id, Format::H264));
+        expect(true, Group::Own(ana.id, Format::Av1));
+        // If that takes too long, she keeps it, and nobody else gets it.
+        viewers.give_up_av1();
+        expect(true, Group::Own(ana.id, Format::Av1));
+        expect(false, Group::Own(ana.id, Format::H264));
+        expect(true, Group::Own(ana.id, Format::H264));
     }
 
     #[test]
@@ -1420,7 +1383,7 @@ pub(super) mod tests {
         viewers.want_less_data(less.id, false);
         assert_eq!(viewers.whole_needed(Group::Main), Some(false));
         tokio::time::sleep(WHOLE_PAUSE).await;
-        viewers.arrived(less.id, 2, Duration::ZERO);
+        viewers.arrived(less.id, 2, None, Duration::ZERO);
         assert_eq!(viewers.whole_needed(Group::Main), Some(true));
     }
 

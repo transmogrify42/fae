@@ -181,6 +181,7 @@ async fn visit(
                 say(ToServer::Arrived {
                     picture: picture.number,
                     waited: Duration::ZERO,
+                    there: None,
                 })
                 .await?;
                 if let Some((server, display)) = &person.spot

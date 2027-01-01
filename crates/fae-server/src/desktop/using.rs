@@ -208,7 +208,9 @@ fn encode(size: Size, pixels: &[u8], area: Option<[u32; 4]>) -> Result<Vec<u8>, 
     let lines = pixels.chunks_exact(line).skip(top as usize);
     let part = lines.take(down as usize).flat_map(|line| {
         let line = &line[left as usize * 4..][..across as usize * 4];
-        line.chunks_exact(4)
+        line.as_chunks::<4>()
+            .0
+            .iter()
             .flat_map(|pixel| [pixel[2], pixel[1], pixel[0]])
     });
     let picture = RgbImage::from_raw(across, down, part.collect());

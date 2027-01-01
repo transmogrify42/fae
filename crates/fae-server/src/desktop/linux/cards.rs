@@ -205,7 +205,7 @@ impl Office {
         let (readers, _) = self.viewers.readers();
         let protocols = self.protocols.borrow();
         let mut all = vec![0; room * READER];
-        for (room, reader) in all.chunks_exact_mut(READER).zip(&readers) {
+        for (room, reader) in all.as_chunks_mut::<READER>().0.iter_mut().zip(&readers) {
             let protocol = protocols.get(&reader.name);
             describe(reader, protocol.copied().unwrap_or_default(), room);
         }

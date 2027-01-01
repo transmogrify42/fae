@@ -254,7 +254,11 @@ impl Layer {
             let (upper, lower) = lines.split_at(width);
             let start = (self.top / 2 + index) * (size[0] / 2) + self.left / 2;
             let to = blue[start..].iter_mut().zip(&mut red[start..]);
-            let four = upper.chunks_exact(2).zip(lower.chunks_exact(2));
+            let four = upper
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .zip(lower.as_chunks::<2>().0);
             for ((blue, red), (upper, lower)) in to.zip(four) {
                 let sum = sum(upper.iter().chain(lower).copied());
                 if sum[3] == 0 {

@@ -326,7 +326,9 @@ fn read_image(buffer: &WlBuffer) -> Option<(u16, u16, Vec<u8>)> {
         }
         let mut pixels = vec![0; image.width as usize * image.height as usize * 4];
         image.copy(image.width, image.height, &mut pixels);
-        pixels.chunks_exact_mut(4).for_each(|p| p.swap(0, 2));
+        for pixel in pixels.as_chunks_mut::<4>().0 {
+            pixel.swap(0, 2);
+        }
         Some((image.width as u16, image.height as u16, pixels))
     });
     image.flatten()

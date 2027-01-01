@@ -6,6 +6,7 @@ use super::encoders::{Connection, DataEncoder, Pixels};
 use super::gpu::OnGpu;
 use super::shader::Shaders;
 use fae_nvenc::{Context, Encoder, Memory, Settings, Texture};
+use fae_x264::Moved;
 use smithay::backend::renderer::gles::GlesRenderer;
 use std::ops::Range;
 use std::path::Path;
@@ -105,6 +106,7 @@ impl Nvidia {
             stored: OnNvidia::new(&self.context, size)?.stored,
             changed: vec![0; across * down],
             picture: Later::new(size),
+            moved: Moved::default(),
         };
         let pixels = OnNvidia::new(&self.context, size)?;
         let made = renderer.with_context(|gl| {
@@ -165,7 +167,15 @@ pub struct Nvenc {
     /// The last one from `OnNvidia`.
     changed: Vec<u8>,
     picture: Later,
+    moved: Moved,
 }
+
+/// With more bytes than this for a picture, text is sharp even if the encoder doesn't find it in the last one.
+const ENOUGH: usize = 100_000;
+
+/// How many columns of the picture show whether it has moved, and how wide they are.
+const COLUMNS: usize = 4;
+const WIDE: usize = 64;
 
 impl Nvenc {
     fn started(&mut self) -> Result<&mut Encoder, String> {
@@ -201,7 +211,27 @@ impl DataEncoder for Nvenc {
     }
 
     fn show(&mut self, whole: bool, largest: usize) -> Result<&[u8], String> {
-        self.started()?.show(whole, largest)
+        let width = usize::from(self.settings.width);
+        let height = usize::from(self.settings.height);
+        let encoder = (self.encoder.as_mut()).ok_or("The encoder has no picture yet")?;
+        if largest < ENOUGH && width >= COLUMNS * WIDE {
+            // Below each other, like one tall picture.
+            let mut pieces = vec![0; COLUMNS * WIDE * height];
+            for (column, piece) in pieces.chunks_mut(WIDE * height).enumerate() {
+                let left = (width * (2 * column + 1) / (2 * COLUMNS)) - WIDE / 2;
+                encoder.brightness(left..left + WIDE, piece)?;
+            }
+            let down = (self.moved).look(&pieces, WIDE, [WIDE, COLUMNS * height], &[]);
+            encoder.expect(down);
+        } else {
+            self.moved = Moved::default();
+            encoder.expect(0);
+        }
+        encoder.show(whole, largest)
+    }
+
+    fn quantizer(&self) -> Option<u8> {
+        self.encoder.as_ref().map(Encoder::quantizer)
     }
 
     fn improve(&mut self, rows: Range<u16>, quantizer: u8) -> Result<&[u8], String> {

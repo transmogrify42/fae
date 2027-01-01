@@ -836,7 +836,7 @@ impl State {
 
     /// None if it isn't known.
     fn damaged_rows(&self, data: &[u8]) -> Option<Range<u32>> {
-        let regions = data.chunks_exact(size_of::<Region>());
+        let regions = data.as_chunks::<{ size_of::<Region>() }>().0.iter();
         // SAFETY: a region is only numbers.
         let regions =
             regions.map(|region| unsafe { region.as_ptr().cast::<Region>().read_unaligned() });

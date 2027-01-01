@@ -1,6 +1,7 @@
 //! Keeps `src/messages_capnp.rs` in step with the schema. After changing the schema, run
-//! `UPDATE=1 cargo test -p fae-protocol --test generated`, which needs `capnp`,
-//! best the newest one. The file says which version made it.
+//! `UPDATE=1 cargo test -p fae-protocol --test generated`, which needs `capnp`
+//! 1.6.1 from <https://capnproto.org/install.html>. Linux distributions have older ones. The file says which
+//! version made it.
 //! `npm run schema && npm run build` in `crates/fae-web/page` does the same
 //! for the browser client.
 

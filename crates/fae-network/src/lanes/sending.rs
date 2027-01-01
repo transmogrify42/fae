@@ -36,11 +36,17 @@ const STEP: usize = MOST / 2;
 /// lost for itself, 3 would do. But networks often lose several in a row.
 const MARGIN: f64 = 10.0;
 
+struct Part {
+    data: Vec<u8>,
+    /// When it goes out, as far as anybody knows. None while it waits for that.
+    out: Option<Instant>,
+}
+
 pub struct Sending {
     /// Pictures that went over the stream, before the first loss.
     streamed: u32,
     /// Those that the other side doesn't have for sure, with their heads.
-    parts: VecDeque<Vec<u8>>,
+    parts: VecDeque<Part>,
     /// The number of the first of them. Numbers start at 1.
     first: u32,
     bytes: usize,
@@ -159,7 +165,10 @@ impl Sending {
                 part.resize(PART_HEAD + size, 0);
                 packets.push(packet(self.end(), &part, round_trip));
                 self.bytes += part.len();
-                self.parts.push_back(part);
+                self.parts.push_back(Part {
+                    data: part,
+                    out: None,
+                });
             }
             let start = self.pictures[0].max(self.end().saturating_sub(MOST as u32));
             let start = start.max(self.first);
@@ -188,7 +197,7 @@ impl Sending {
                 .range((start - self.first) as usize..)
                 .take(count),
         ) {
-            add(&mut sum, part, weight(self.parity, number));
+            add(&mut sum, &part.data, weight(self.parity, number));
         }
         let mut packet = vec![PARITY];
         packet.extend(start.to_le_bytes());
@@ -205,9 +214,34 @@ impl Sending {
         self.sounds[place].packet(kind, message, largest)
     }
 
+    /// Takes that this packet goes out then.
+    pub fn goes_out(&mut self, packet: &[u8], at: Instant) {
+        if let Some((&[PART, ref number @ ..], _)) = packet.split_first_chunk::<5>()
+            && let Some(place) = u32::from_le_bytes(*number).checked_sub(self.first)
+            && let Some(part) = self.parts.get_mut(place as usize)
+        {
+            part.out = Some(at);
+        }
+    }
+
+    /// Whether the other side can have known that this part is missing. A question is on its way as well, so it
+    /// says nothing about what went out after it.
+    fn is_missing(&self, number: u32, round_trip: Duration, now: Instant) -> bool {
+        let place = number.checked_sub(self.first);
+        let part = place.and_then(|place| self.parts.get(place as usize));
+        part.and_then(|part| part.out)
+            .is_some_and(|out| now.saturating_duration_since(out) >= round_trip)
+    }
+
     /// Does what the other side asks for, as far as there is room for so many bytes. Honest clients
     /// ask again for the rest, and others can't keep this busy.
-    pub fn answer(&mut self, asked: &[u8], round_trip: Duration, room: usize) -> Vec<Vec<u8>> {
+    pub fn answer(
+        &mut self,
+        asked: &[u8],
+        round_trip: Duration,
+        room: usize,
+        now: Instant,
+    ) -> Vec<Vec<u8>> {
         let Some((&[ASK, ref next @ ..], missing)) = asked.split_first_chunk::<5>() else {
             return Vec::new();
         };
@@ -216,7 +250,7 @@ impl Sending {
             && let Some(part) = self.parts.pop_front()
         {
             self.first += 1;
-            self.bytes -= part.len();
+            self.bytes -= part.data.len();
         }
         if self.parts.is_empty() {
             self.look_at = None;
@@ -228,7 +262,7 @@ impl Sending {
             start..start.saturating_add((*count).into())
         });
         let mut missing: Vec<u32> = missing
-            .filter(|part| (self.first..self.end()).contains(part))
+            .filter(|part| self.is_missing(*part, round_trip, now))
             .collect();
         missing.sort_unstable();
         missing.dedup();
@@ -238,8 +272,9 @@ impl Sending {
             let count = missing.iter().take_while(near).count();
             let parts: Vec<u32> = missing.drain(..count).collect();
             for part in &parts {
-                let data = &self.parts[(part - self.first) as usize];
-                packets.push(packet(*part, data, round_trip));
+                let again = &mut self.parts[(part - self.first) as usize];
+                again.out = None;
+                packets.push(packet(*part, &again.data, round_trip));
             }
             // Some of these can be lost as well.
             let covered = parts.iter().max().expect("there are some") - start + 1;

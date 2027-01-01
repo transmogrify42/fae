@@ -134,7 +134,7 @@ struct ToServer {
     # Also the first message from a program on the desktop's own computer, instead of hello, with `open`.
     decodesAv1 @77 :Bool;
     # Whether this client can decode AV1 with a color for each pixel, from now on. A desktop may then use
-    # that where the connection is slow.
+    # that if the client asks for less data.
     call @78 :InCall;          # Joins the call, changes something about it, or leaves it.
     talk @79 :Sound;           # What this person's microphone hears, for the call.
     showFace @80 :Filmed;      # What this person's camera sees, for the call.
@@ -155,6 +155,9 @@ struct Arrived {
   waited @1 :UInt32;
   # In microseconds, from when all of it was there until it was decoded. The connection isn't to blame
   # for this time.
+  there @2 :UInt64;
+  # In microseconds, when all of it was there, by a clock of the client that only goes forward. It shows whether
+  # pictures come further apart than they were sent. Zero if the client doesn't say.
 }
 
 struct ToClient {

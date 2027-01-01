@@ -611,6 +611,8 @@ impl Session {
         on_event: &mut impl FnMut(Event),
     ) -> End {
         let mut decoders = Decoders::new(Arc::clone(&self.remote.gpu));
+        // For the server, which knows by it whether pictures wait on the way.
+        let started = Instant::now();
         // Apart from decoding, to know when each message arrived. This ends with the set.
         let (to, mut messages) = mpsc::channel(UNREAD);
         let mut reading = JoinSet::new();
@@ -689,6 +691,7 @@ impl Session {
                     self.remote.send(ToServer::Arrived {
                         picture: picture.number,
                         waited: arrived.elapsed(),
+                        there: Some(arrived.duration_since(started)),
                     });
                 }
                 Ok(Some(ToClient::Cursor(cursor))) => {
@@ -1041,7 +1044,7 @@ fn decode_small(decoder: &mut Option<Av1>, data: &[u8]) -> Result<Option<Arc<Vid
 
 fn read_cursor(cursor: &Cursor) -> CursorImage {
     let mut pixels = cursor.pixels.to_vec();
-    for pixel in pixels.chunks_exact_mut(4) {
+    for pixel in pixels.as_chunks_mut::<4>().0 {
         let alpha = u16::from(pixel[3]);
         for color in &mut pixel[..3] {
             let full = (u16::from(*color) * 255).checked_div(alpha);

@@ -4,7 +4,7 @@ use super::Size;
 use super::encoders::{Connection, Encoder, Pixels, Video};
 use super::mark::{Mark, Watermark};
 use super::noting::{APART, Still};
-use super::rate::{Budget, PLENTY};
+use super::rate::Share;
 use super::system::{Gpu, Source};
 use super::timing::Timing;
 use super::viewers::{Group, Viewers};
@@ -21,10 +21,6 @@ const STILL: Duration = Duration::from_millis(150);
 
 /// The quality it then has, from 0 (best) to 51.
 const SHARP: u8 = 12;
-
-/// A picture of something that moves gets as much data as if there were so many per second. Then there is
-/// room for more than that.
-const FEWEST: usize = 30;
 
 struct Frame {
     size: Size,
@@ -123,7 +119,6 @@ impl Encoding {
             encoder: None,
             is_new: true,
             is_shown: false,
-            shown: None,
             // Nothing to sharpen until there is a picture.
             sharp_rows: 0,
             strip: 0,
@@ -132,7 +127,7 @@ impl Encoding {
             is_read: true,
             offered: Instant::now(),
             bytes_per_row: 0,
-            budget: Budget::new(Instant::now()),
+            share: Share::new(Instant::now()),
             viewers,
             group,
             pictures: 0,
@@ -232,8 +227,6 @@ struct Work {
     is_new: bool,
     /// Somebody has got the last picture.
     is_shown: bool,
-    /// When something new was encoded.
-    shown: Option<Instant>,
     /// How many of the encoder's rows are as sharp as they should be.
     sharp_rows: u32,
     /// The height of the last strip, in blocks. Zero before the first one.
@@ -248,7 +241,7 @@ struct Work {
     offered: Instant,
     /// How much that took for each row of the last strip.
     bytes_per_row: usize,
-    budget: Budget,
+    share: Share,
     viewers: Viewers,
     group: Group,
     pictures: u64,
@@ -332,7 +325,7 @@ impl Work {
                     } else {
                         self.sharpen();
                     }
-                    wait = Budget::SAVED;
+                    wait = Share::PAUSE;
                 }
                 Err(RecvTimeoutError::Disconnected) => return,
             }
@@ -373,37 +366,25 @@ impl Work {
             return;
         };
         let now = Instant::now();
-        let rate = next.kilobits_per_second;
-        // Pictures only get so small. More of them than the connection carries would wait on their way. AV1 needs
-        // little for text that has moved a little, but as much as for a new page after a gap.
-        let is_av1 = (self.encoder.as_ref()).is_some_and(|encoder| encoder.format() == Format::Av1);
-        let can_wait = !next.whole && !self.is_new && !is_av1;
-        if can_wait && self.budget.is_overdrawn(rate, now) {
+        let (rate, still) = (next.kilobits_per_second, next.for_still);
+        let Some(largest) = self.share.next(rate, next.most, still, now) else {
             return;
-        }
-        let mut largest = self.budget.next(rate, now);
-        // While something moves on a slow connection, a few large pictures would hold up those after them.
-        if rate < PLENTY && self.shown.is_some_and(|shown| now - shown < STILL) {
-            largest = largest.min(rate as usize * 125 / FEWEST);
-        }
-        if let Some(room) = next.room {
-            // Half of what it carries in the time of a picture, so that it catches up.
-            largest = largest.min(room.max(rate as usize * 125 / 120));
-        }
-        self.shown = Some(now);
-        match (self.encoder.as_mut()).map(|encoder| encoder.suit(next.kilobits_per_second)) {
+        };
+        match (self.encoder.as_mut()).map(|encoder| encoder.suit(still)) {
             Some(Ok(is_new)) => self.is_new |= is_new,
             Some(Err(reason)) => return self.give_up(&reason),
             None => {}
         }
         let whole = next.whole || self.is_new;
-        self.send(whole, |encoder| {
+        let sent = self.send(whole, |encoder| {
             encoder.show(whole, largest, next.only_data, now).map(Some)
         });
         self.is_shown = true;
         let Some(encoder) = &self.encoder else {
             return;
         };
+        self.share
+            .sent(sent.unwrap_or(0), encoder.quantizer(), rate, now);
         self.rows = encoder.rows();
         if encoder.was_small() {
             (self.is_finished, self.sharp_rows, self.bytes_per_row) = before;
@@ -421,16 +402,17 @@ impl Work {
             return self.show();
         }
         let now = Instant::now();
-        if self.budget.is_spent(next.kilobits_per_second, now) {
+        if self.share.is_spent(next.for_still, now) {
             return;
         }
         if self.sharp_rows >= self.rows {
-            let largest = self.budget.next(next.for_still, now);
+            let largest = self.share.for_still(next.for_still, now);
             let finished = self.send(false, |encoder| encoder.finish(largest));
+            self.share.sent_still(finished.unwrap_or(0));
             self.is_finished = finished.is_none();
             return;
         }
-        let largest = self.budget.next(next.kilobits_per_second, now);
+        let largest = self.share.for_still(next.for_still, now);
         // The next strip may be harder to encode than the last one, which can have been
         // empty or sharp already.
         let bytes_per_row = self.bytes_per_row.max(usize::from(self.size.width) / 16);
@@ -446,6 +428,7 @@ impl Work {
             encoder.improve(top..bottom, SHARP).map(Some)
         });
         if let Some(bytes) = improved {
+            self.share.sent_still(bytes);
             self.bytes_per_row = bytes / (bottom - top) as usize;
             self.sharp_rows = bottom;
         }
@@ -485,7 +468,6 @@ impl Work {
         self.is_new = false;
         self.pictures += 1;
         self.bytes += bytes as u64;
-        self.budget.spend(bytes);
         let picture = Picture {
             number: self.viewers.next_number(),
             whole,

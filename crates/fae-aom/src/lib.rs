@@ -30,12 +30,25 @@ const NO_LIMIT: usize = 2_000_000;
 /// What a new block of text takes with these quantizers, in bytes. Measured with whole pages.
 const NEW_BLOCK: [(c_uint, usize); 5] = [(GOOD, 90), (36, 49), (48, 30), (56, 24), (WORST, 15)];
 
-/// The best quantizer with which so many new blocks fit.
-fn best_for(new_blocks: usize, largest: usize) -> c_uint {
-    let mut all = NEW_BLOCK.into_iter();
-    all.find(|(_, bytes)| new_blocks * bytes <= largest)
-        .map_or(WORST, |(quantizer, _)| quantizer)
+/// What so many new blocks of text take with this quantizer, in bytes.
+fn text(blocks: usize, quantizer: c_uint) -> f64 {
+    let after = NEW_BLOCK.partition_point(|(of, _)| *of < quantizer);
+    let (high, more) = NEW_BLOCK[after.min(NEW_BLOCK.len() - 1)];
+    let (low, most) = NEW_BLOCK[after.saturating_sub(1).min(NEW_BLOCK.len() - 1)];
+    let share = f64::from(quantizer.saturating_sub(low)) / f64::from((high - low).max(1));
+    blocks as f64 * (most as f64 + (more as f64 - most as f64) * share.min(1.0))
 }
+
+/// The best quantizer with which so many new blocks fit, if they take this share of what text does.
+fn best_for(new_blocks: usize, share: f64, largest: usize) -> c_uint {
+    (GOOD..WORST)
+        .find(|quantizer| text(new_blocks, *quantizer) * share <= largest as f64)
+        .unwrap_or(WORST)
+}
+
+/// Most pictures take less than text. So little of it still counts, and this much less after each picture.
+const LEAST_SHARE: f64 = 0.02;
+const FORGET: f64 = 0.7;
 
 /// libaom's numbers for the kinds of color.
 const BT709: c_int = 1;
@@ -49,6 +62,10 @@ pub struct Encoder {
     active: Vec<u8>,
     /// How many frames there were.
     count: i64,
+    /// How much new blocks took lately, compared to text.
+    share: f64,
+    /// How coarse the last frame is.
+    quantizer: u8,
 }
 
 // SAFETY: libaom has no ties to the thread that opened it.
@@ -116,6 +133,8 @@ impl Encoder {
             config,
             active: vec![1; blocks(settings.width) * blocks(settings.height)],
             count: 0,
+            share: 1.0,
+            quantizer: 0,
         };
         for (setting, value) in [
             (aom::AOME_SET_CPUUSED, SPEED),
@@ -155,8 +174,21 @@ impl Encoder {
         new_blocks: Option<usize>,
     ) -> Result<&[u8], String> {
         self.active.fill(1);
-        let best = new_blocks.map_or(GOOD, |blocks| best_for(blocks, largest));
-        self.encode(planes, whole, largest, best..WORST)
+        let Some(blocks) = new_blocks.filter(|blocks| *blocks > 0) else {
+            return self.encode(planes, whole, largest, GOOD..WORST);
+        };
+        let best = best_for(blocks, self.share, largest);
+        let frame: *const [u8] = self.encode(planes, whole, largest, best..WORST)?;
+        // At once if it was more than expected, because the next one can be as large.
+        let share = frame.len() as f64 / text(blocks, self.quantizer.into());
+        self.share = share.max(self.share * FORGET).clamp(LEAST_SHARE, 1.0);
+        // SAFETY: libaom keeps the bytes until it encodes again, which needs `self` again.
+        Ok(unsafe { &*frame })
+    }
+
+    /// How coarse the last frame is, from 0 to 63.
+    pub fn quantizer(&self) -> u8 {
+        self.quantizer
     }
 
     /// Improves only these rows of the last picture. Blocks of 16 rows belong together. The
@@ -229,6 +261,10 @@ impl Encoder {
                 image.stride[index] = width as c_int;
             }
             check(aom::aom_codec_encode(context, &image, self.count, 1, flags))?;
+            let mut quantizer: c_int = 0;
+            let setting = aom::AOME_GET_LAST_QUANTIZER_64 as c_int;
+            check(aom::aom_codec_control(context, setting, &raw mut quantizer))?;
+            self.quantizer = quantizer as u8;
         }
         self.frame()
     }

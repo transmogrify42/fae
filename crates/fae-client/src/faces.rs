@@ -238,7 +238,7 @@ pub fn color(picture: &YuvFrame) -> ColorImage {
         let from = row / 2 * (width / 2);
         let colors = from..from + width / 2;
         let colors = picture.u[colors.clone()].iter().zip(&picture.v[colors]);
-        for (y, (u, v)) in y.chunks_exact(2).zip(colors) {
+        for (y, (u, v)) in y.as_chunks::<2>().0.iter().zip(colors) {
             let (u, v) = (i32::from(*u) - 128, i32::from(*v) - 128);
             let (red, green, blue) = (409 * v, -100 * u - 208 * v, 516 * u);
             for y in y {

@@ -96,13 +96,13 @@ The desktop sends a picture whenever the screen changes, and nothing while it is
 A client decodes the first video, adds the second one where `coarse` says that it is up to date, and draws the
 strips over both where `exact` says so. The schema has the formulas. A client that can't keep up can ask for `data` alone with `lessData`.
 
-With `decodesAv1`, a client says that it can decode AV1 with a color for each pixel (4:4:4). If its connection carries less than 10 Mbit/s,
-or if it asks for less data, `format` can then be `av1`. `data` has all of the color in that case, so `color` stays empty. The strips work as before.
-The desktop goes back to H.264 once the connection carries 15 Mbit/s, or for five minutes if encoding a picture takes more than 50 ms on average.
+With `decodesAv1`, a client says that it can decode AV1 with a color for each pixel (4:4:4). If it also asks for less data, `format` can
+then be `av1`. `data` has all of the color in that case, so `color` stays empty. The strips work as before.
 
-The client confirms each decoded picture with `arrived`, together with the time that the picture waited for the decoder. From
-this the desktop calculates how much the connection carries, how long the way is, and whether the decoder is slow. A slow
-connection gets smaller pictures. A slow decoder gets fewer pictures at full quality.
+The client confirms each decoded picture with `arrived`, together with when it was there by the client's own clock, and how long it
+waited for the decoder. From this the desktop calculates how much the connection carries, how long the way is, and whether the decoder is
+slow. On a slow connection, pictures get smaller, and if that isn't enough, there are fewer of them as well. A slow decoder gets fewer
+pictures at full quality.
 
 A client that can't decode a picture sends `startOver`, and receives a whole one.
 
@@ -338,7 +338,7 @@ Exactly one of these at a time.
 | 74 | `arrived` | [`Arrived`](#arrived) |  |
 | 75 | `channels` | List of `Text` | The names of those for which this person's client has a program. |
 | 76 | `channel` | [`Channel`](#channel) | Also the first message from a program on the desktop's own computer, instead of hello, with `open`. |
-| 77 | `decodesAv1` | `Bool` | Whether this client can decode AV1 with a color for each pixel, from now on. A desktop may then use that where the connection is slow. |
+| 77 | `decodesAv1` | `Bool` | Whether this client can decode AV1 with a color for each pixel, from now on. A desktop may then use that if the client asks for less data. |
 | 78 | `call` | [`InCall`](#incall) | Joins the call, changes something about it, or leaves it. |
 | 79 | `talk` | [`Sound`](#sound) | What this person's microphone hears, for the call. |
 | 80 | `showFace` | [`Filmed`](#filmed) | What this person's camera sees, for the call. |
@@ -354,6 +354,7 @@ Exactly one of these at a time.
 | --- | --- | --- | --- |
 | 0 | `picture` | `UInt64` | The number of the last one that was decoded. |
 | 1 | `waited` | `UInt32` | In microseconds, from when all of it was there until it was decoded. The connection isn't to blame for this time. |
+| 2 | `there` | `UInt64` | In microseconds, when all of it was there, by a clock of the client that only goes forward. It shows whether pictures come further apart than they were sent. Zero if the client doesn't say. |
 
 ### ToClient
 
