@@ -243,7 +243,10 @@ impl Shader {
             gl.ReadPixels(0, 0, width, height, ffi::RGBA, ffi::UNSIGNED_BYTE, to);
             gl.BindFramebuffer(ffi::FRAMEBUFFER, 0);
         }
-        for (result, pixel) in result.chunks_exact_mut(values).zip(pixels.chunks_exact(4)) {
+        for (result, pixel) in result
+            .chunks_exact_mut(values)
+            .zip(pixels.as_chunks::<4>().0)
+        {
             result.copy_from_slice(&pixel[..values]);
         }
     }

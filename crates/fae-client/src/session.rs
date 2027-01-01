@@ -1044,7 +1044,7 @@ fn decode_small(decoder: &mut Option<Av1>, data: &[u8]) -> Result<Option<Arc<Vid
 
 fn read_cursor(cursor: &Cursor) -> CursorImage {
     let mut pixels = cursor.pixels.to_vec();
-    for pixel in pixels.chunks_exact_mut(4) {
+    for pixel in pixels.as_chunks_mut::<4>().0 {
         let alpha = u16::from(pixel[3]);
         for color in &mut pixel[..3] {
             let full = (u16::from(*color) * 255).checked_div(alpha);

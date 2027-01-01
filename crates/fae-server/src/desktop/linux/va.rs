@@ -335,13 +335,17 @@ mod tests {
             let (x, y) = ((i % 64).min(width - 1), (i / 64).min(height - 1));
             assert_eq!(*value, planes[y * width + x], "light at {x}, {y}");
         }
-        for (i, value) in colors.chunks_exact(2).enumerate() {
+        for (i, value) in colors.as_chunks::<2>().0.iter().enumerate() {
             let (x, y) = ((i % 32).min(width / 2 - 1), (i / 32).min(height / 2 - 1));
             let first = (height + y) * width + x * 2;
             assert_eq!(value, &planes[first..first + 2], "colors at {x}, {y}");
         }
         // Read as red, green and blue.
-        let pairs = screen.chunks_exact(4).zip(pixels.chunks_exact(4));
+        let pairs = screen
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(pixels.as_chunks::<4>().0);
         for (made, pixel) in pairs {
             assert_eq!([made[2], made[1], made[0]], pixel[..3]);
         }

@@ -208,7 +208,7 @@ fn talk(remote: Remote) {
         let mut encoder = Encoder::for_voices().unwrap();
         let start = Instant::now();
         let mut noise = 1_u32;
-        for number in 0_u64.. {
+        for number in 0_u64..=u64::MAX {
             let sound = std::array::from_fn(|_| {
                 noise = noise.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
                 [(noise >> 16) as f32 / 65536.0 * 0.0004; 2]

@@ -351,7 +351,7 @@ impl Gpu {
     pub fn screenshot(&mut self, source: &Source, path: &Path) -> Result<(), Box<dyn Error>> {
         let mut pixels = vec![0; self.size.w as usize * self.size.h as usize * 4];
         self.copy(source, &mut pixels)?;
-        for pixel in pixels.chunks_exact_mut(4) {
+        for pixel in pixels.as_chunks_mut::<4>().0 {
             pixel.swap(0, 2);
             pixel[3] = 255;
         }

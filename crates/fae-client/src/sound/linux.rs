@@ -121,7 +121,7 @@ pub fn play(played: Arc<Played>) -> Result<(Arc<Source>, Output), ClientError> {
         sound.resize(bytes.len() / WIDTH as usize, [0.0; 2]);
         from.0.take(&mut sound);
         let samples = sound.as_flattened().iter();
-        for (bytes, sample) in bytes.chunks_exact_mut(4).zip(samples) {
+        for (bytes, sample) in bytes.as_chunks_mut::<4>().0.iter_mut().zip(samples) {
             bytes.copy_from_slice(&sample.to_le_bytes());
         }
         sound.len() * WIDTH as usize

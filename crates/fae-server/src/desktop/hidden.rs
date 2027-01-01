@@ -459,7 +459,7 @@ mod tests {
         let all: Vec<Given> = (105..110).map(given).collect();
         let picture = screen(Some(107), (900, 600), 250.0);
         // From somewhere in the middle.
-        let lines = picture.light.chunks_exact(900).skip(77).take(300);
+        let lines = picture.light.as_chunks::<900>().0.iter().skip(77).take(300);
         let part = Picture {
             width: 400,
             light: lines.flat_map(|line| &line[333..733]).copied().collect(),
