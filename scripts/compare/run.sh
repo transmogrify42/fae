@@ -1,13 +1,14 @@
 #!/bin/bash
 # Compares Fae with other products: the same GNOME and programs in a container, and each one's viewer beside it.
 #
-#   scripts/compare/run.sh cpu|gpu "app fae selkies kasm tiger" "video web letter" ["good bad stairs trouble bandwidth delay"]
+#   scripts/compare/run.sh cpu|gpu "app fae selkies kasm tiger" "video web letter" ["good bad stairs chaos trouble bandwidth delay"]
 #
 # In "video", mpv hands each picture over through the main memory. In "gpuvideo", it draws them with OpenGL, as players usually do.
 # "scroll" is a document in LibreOffice, "calc" a table there, and "web" a long page in Chrome. "letter", "click", "move" and "menu" are
 # how long a key, a click, a movement of the mouse and a menu of LibreOffice take until they are on the screen.
 # SIZE=3840x2160 is 4K, and its results say "gpu4k". RATE=120 is the film at 120 frames per second. KasmVNC goes up to 60.
-# The link "good" has no limits. "bad" goes wrong every few seconds, see link.sh, and lasts a minute for each test. "bandwidth"
+# The link "good" has no limits. "bad" goes wrong every few seconds, see link.sh, and lasts a minute for each test.
+# "chaos" changes the bandwidth, the delay and the losses all at once every few seconds, for two minutes, in the same way for everyone. "bandwidth"
 # goes from 250 kbit/s to 100 Mbit/s with a round trip of 40 ms, and "delay" from 5 to 400 ms with 20 Mbit/s.
 # With JOIN=1, each link is already there when the viewer connects, in a session of its own, and its results say "join-LINK".
 # "app" is Fae's app, and "fae" is Fae in Chrome. "selkies-plain", "kasm-plain" and "tiger-plain" go
@@ -80,7 +81,7 @@ one() { # PRODUCT WHAT LINK...: in one session
     CRF=$crf bash view.sh $base $address "$url" 9>&- # The test screen lives on, and must not keep the lock.
     for link in "$@"; do
         times=3 seconds=5 keys=60; [ $what = video ] && times=5; [ $count ] && times=1
-        case $link in bad) times=1 seconds=60 keys=150 ;; stairs) times=1 seconds=70 keys=175 ;; esac
+        case $link in bad) times=1 seconds=60 keys=150 ;; stairs) times=1 seconds=70 keys=175 ;; chaos) times=1 seconds=120 keys=300 ;; esac
         case $link in [0-9]*|loss*|uneven|together) times=1 seconds=10 keys=30 ;; esac
         for k in $(seq $times); do
             if [ $what = video ] || [ -z "$played" ]; then
@@ -97,7 +98,7 @@ one() { # PRODUCT WHAT LINK...: in one session
             [ $count ] && [ $what != menu ] && { v xdotool mousemove $((wide / 2 - 150)) $((high / 2 + 350)); sleep .3; [ $what = move ] || v xdotool click 1; sleep 1; }
             if [ $link != good ] && [ -z "$JOIN" ]; then
                 root link.sh check || return
-                if [ $link = bad ] || [ $link = stairs ]; then docker exec -d -u root $name bash /usr/local/bin/link.sh $link; else root link.sh $link; sleep 6; fi
+                if [[ $link = @(bad|stairs|chaos) ]]; then docker exec -d -u root $name bash /usr/local/bin/link.sh $link; else root link.sh $link; sleep 6; fi
             fi
             # From the top each time. Otherwise the text ends after a few times, and nothing moves.
             # At the viewer, as a person does. GNOME on Wayland also ignores a wheel that a program in the desktop turns.
@@ -115,7 +116,7 @@ one() { # PRODUCT WHAT LINK...: in one session
             [ $link = bad ] && [ -z "$count" ] && m=$(python3 recovery.py <<<"$m")
             say "$kind|$shown|$p|$work|$m|$data|$(cat $T/use)"
             v import -window root -resize 960x -quality 60 $T/compare-$kind-$shown-$p-$work.jpg
-            [ $what = video ] && [ $k = 1 ] && [ $wide = 1920 ] && [ $link != bad ] && [ $link != stairs ] && {
+            [ $what = video ] && [ $k = 1 ] && [ $wide = 1920 ] && [[ $link != @(bad|stairs|chaos) ]] && {
                 v $T/probe pictures 6 >$T/pics
                 say "$kind|$shown|$p|quality|$(cd $T && python3 quality.py pics)"
                 rm -f $T/pics

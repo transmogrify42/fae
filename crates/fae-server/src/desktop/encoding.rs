@@ -374,10 +374,21 @@ impl Work {
         };
         let now = Instant::now();
         let rate = next.kilobits_per_second;
+        // Pictures only get so small. More of them than the connection carries would wait on their way. AV1 needs
+        // little for text that has moved a little, but as much as for a new page after a gap.
+        let is_av1 = (self.encoder.as_ref()).is_some_and(|encoder| encoder.format() == Format::Av1);
+        let can_wait = !next.whole && !self.is_new && !is_av1;
+        if can_wait && self.budget.is_overdrawn(rate, now) {
+            return;
+        }
         let mut largest = self.budget.next(rate, now);
         // While something moves on a slow connection, a few large pictures would hold up those after them.
         if rate < PLENTY && self.shown.is_some_and(|shown| now - shown < STILL) {
             largest = largest.min(rate as usize * 125 / FEWEST);
+        }
+        if let Some(room) = next.room {
+            // Half of what it carries in the time of a picture, so that it catches up.
+            largest = largest.min(room.max(rate as usize * 125 / 120));
         }
         self.shown = Some(now);
         match (self.encoder.as_mut()).map(|encoder| encoder.suit(next.kilobits_per_second)) {

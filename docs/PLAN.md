@@ -2794,9 +2794,14 @@ Results so far:
     - Done, and measured in single runs of the comparison's page of text in Chrome, scrolled about three screens a second, on 31
       December: 49 to 60 pictures per second with 40 ms, 1% loss, uneven delay and a drop to 5 Mbit/s, with one run of 38, and 30 with
       AV1 at 5 Mbit/s. The good connection still has 60, with as much data as before.
-    - Left: 1 Mbit/s and less still stands still for up to seconds, with 0 to 4 pictures. AV1 needs about 1.3 Mbit/s for this
-      movement even at its lowest quality, so few pictures are all that fits, but the gaps can be shorter. How fast it recovers isn't
-      measured yet.
+    - Done: a good connection that drops to 1 Mbit/s no longer stands still for seconds. In six runs of the same test, in the app and in
+      Chrome, the longest gaps were 0.3 to 0.8 seconds, with 6 to 9 pictures per second. They had been up to 8 seconds. The first large
+      picture for a while has to arrive before others are sent, H.264's pictures wait when too much was sent, and how long pictures
+      take shows how much the connection carries at least.
+    - The stress test in the same build, one run each: 33 seconds of 120 without movement in the app, and 40 in Chrome, after 49 and 51
+      before. The longest gaps are 5.5 and 4.2 seconds, after 8.0 and 11.7. The average in Chrome fell from 29 to 21 pictures per second.
+    - Left: H.264's text that moves is smeared at 1 Mbit/s, and in some pictures at 5. The simulation in `rate.rs` is simpler than real
+      connections, and only good for comparing changes.
   - Learned: fewer pictures don't always save data. AV1 finds text that has moved a little, and needs 1 to 5 kB for it. After a gap it
     has moved too far, and a picture takes 30 kB. At the same 5 Mbit/s, AV1's text can be read while it scrolls. H.264's could in some
     runs only.
@@ -2810,6 +2815,14 @@ Results so far:
   - [ ] A setting "Video format" beside "Use less data": Automatic, H.264 or AV1, for each person and connection. It decides only the
     format. Choices that aren't possible are gray and say why, and an administrator can turn AV1 off.
   - [ ] The comparison measures how readable scrolling text is, and connects over links that are slow from the start.
+  - [ ] A stress test for every product ("chaos" in `scripts/compare/link.sh`): bandwidth, delay, losses and gaps change all at once
+    every few seconds for two minutes, the same way for each. It counts the longest gap, how long the picture stood still, how long
+    keys take, and whether the connection survives. Later, what is on the screen changes as well, and people join and leave.
+- [ ] When all of the comparison is done: a stress test of 12 hours, only with Fae's app. The connection changes as in "chaos", with calm hours in between, and
+  what is on the screen changes: typing, scrolling, film, switching windows, and nothing at all. People join and leave. Each minute,
+  it notes the memory of the server, the viewer and the GPU, the CPU, open files and the size of the logs. Every half hour, the typing
+  and film tests run on a good connection. At the end, both have to be as good as at the start, nothing may have grown all the
+  time, and the desktop must never have ended.
 - [ ] Later: H.265, which needs less data than H.264, on GPUs that have it and in viewers that can
   decode it. Look at what its patents mean for Fae first.
 - [ ] Errors on the page of browsers have a better place and plainer words than the line for
