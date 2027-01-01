@@ -219,12 +219,12 @@ there on everything is as above. A gateway passes the connection on to the serve
 </ol>
 <p>A client decodes the first video, adds the second one where <code dir="auto">coarse</code> says that it is up to date, and draws the
 strips over both where <code dir="auto">exact</code> says so. The schema has the formulas. A client that can’t keep up can ask for <code dir="auto">data</code> alone with <code dir="auto">lessData</code>.</p>
-<p>With <code dir="auto">decodesAv1</code>, a client says that it can decode AV1 with a color for each pixel (4:4:4). If its connection carries less than 10 Mbit/s,
-or if it asks for less data, <code dir="auto">format</code> can then be <code dir="auto">av1</code>. <code dir="auto">data</code> has all of the color in that case, so <code dir="auto">color</code> stays empty. The strips work as before.
-The desktop goes back to H.264 once the connection carries 15 Mbit/s, or for five minutes if encoding a picture takes more than 50 ms on average.</p>
-<p>The client confirms each decoded picture with <code dir="auto">arrived</code>, together with the time that the picture waited for the decoder. From
-this the desktop calculates how much the connection carries, how long the way is, and whether the decoder is slow. A slow
-connection gets smaller pictures. A slow decoder gets fewer pictures at full quality.</p>
+<p>With <code dir="auto">decodesAv1</code>, a client says that it can decode AV1 with a color for each pixel (4:4:4). If it also asks for less data, <code dir="auto">format</code> can
+then be <code dir="auto">av1</code>. <code dir="auto">data</code> has all of the color in that case, so <code dir="auto">color</code> stays empty. The strips work as before.</p>
+<p>The client confirms each decoded picture with <code dir="auto">arrived</code>, together with when it was there by the client’s own clock, and how long it
+waited for the decoder. From this the desktop calculates how much the connection carries, how long the way is, and whether the decoder is
+slow. On a slow connection, pictures get smaller, and if that isn’t enough, there are fewer of them as well. A slow decoder gets fewer
+pictures at full quality.</p>
 <p>A client that can’t decode a picture sends <code dir="auto">startOver</code>, and receives a whole one.</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="stuck-keys">Stuck keys</h2><a class="sl-anchor-link" href="#stuck-keys"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Stuck keys”</span></a></div>
 <p>While a key, a button or a finger is down, the client repeats its message every 200 ms. The desktop lets go one second after the last
@@ -965,7 +965,7 @@ everything and shows nothing.</p>
 <td>77</td>
 <td><code dir="auto">decodesAv1</code></td>
 <td><code dir="auto">Bool</code></td>
-<td>Whether this client can decode AV1 with a color for each pixel, from now on. A desktop may then use that where the connection is slow.</td>
+<td>Whether this client can decode AV1 with a color for each pixel, from now on. A desktop may then use that if the client asks for less data.</td>
 </tr>
 <tr>
 <td>78</td>
@@ -1039,6 +1039,12 @@ everything and shows nothing.</p>
 <td><code dir="auto">waited</code></td>
 <td><code dir="auto">UInt32</code></td>
 <td>In microseconds, from when all of it was there until it was decoded. The connection isn’t to blame for this time.</td>
+</tr>
+<tr>
+<td>2</td>
+<td><code dir="auto">there</code></td>
+<td><code dir="auto">UInt64</code></td>
+<td>In microseconds, when all of it was there, by a clock of the client that only goes forward. It shows whether pictures come further apart than they were sent. Zero if the client doesn’t say.</td>
 </tr>
 </tbody>
 </table>
