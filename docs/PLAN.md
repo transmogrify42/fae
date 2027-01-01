@@ -2821,7 +2821,7 @@ Results so far:
     at 11, everything has 52 to 61 again.
   - [x] Keys took 7 ms longer than before, 17.7 instead of 10.7 ms for nine out of ten, without any delay on the way. A connection with little
     to do looked slow, and each picture waited until the details of its color were encoded. Now one quick picture shows that a connection is
-    fast, the details follow after the picture, and small changes count by their real size. Keys: 10.4 to 10.8 ms, in three sessions of 60.
+    fast, the details follow after the picture, and small changes count by their real size. Keys: 10.4 to 11.0 ms, in three sessions of 60.
     With 40 ms, one run each: 51 ms at 20 Mbit/s and 60 at 2. The rest of the three tests is about as before. Scrolling text is still smeared at
     2 Mbit/s, and a chaotic connection still freezes for 11 to 14 of 60 seconds.
   - [ ] "chaos" still stands still for 12 to 17 of 60 seconds, with pauses of up to 3 s. The results differ from run to run, and it isn't
