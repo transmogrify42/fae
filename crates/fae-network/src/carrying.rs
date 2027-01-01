@@ -240,11 +240,17 @@ impl Carrying {
         ((self.fits() * GAIN).max(needed) as u64).max(self.least())
     }
 
-    /// Whether nobody has said anything for a long time, and nothing was sent either.
-    fn is_silent(&self, now: Instant) -> bool {
-        let way = self.way.unwrap_or_default();
+    /// How much more may go out because nobody has said anything for a long time. If still nothing went out, it is more
+    /// each time: `quinn` also counts packets that it doesn't mention here, so a few may not be enough for even one.
+    fn after_silence(&self, now: Instant) -> u64 {
         let last = (self.sent.back()).map_or(self.arrived_at, |sent| sent.at.max(self.arrived_at));
-        self.under_way > 0 && now.saturating_duration_since(last) > SILENT + way * 2
+        let silent = now.saturating_duration_since(last).as_secs_f64();
+        let times = silent / (SILENT + self.way.unwrap_or_default() * 2).as_secs_f64();
+        if self.under_way > 0 {
+            times as u64 * A_BIT * self.packet
+        } else {
+            0
+        }
     }
 
     fn sends(&mut self, now: Instant, bytes: u64) {
@@ -403,10 +409,10 @@ impl Controller for Carrying {
 
     fn window(&self) -> u64 {
         let most = self.most();
-        if self.is_silent(Instant::now()) {
-            return most.max(self.under_way + A_BIT * self.packet);
+        match self.after_silence(Instant::now()) {
+            0 => most,
+            more => most.max(self.under_way + more),
         }
-        most
     }
 
     fn clone_box(&self) -> Box<dyn Controller> {
@@ -614,6 +620,21 @@ mod tests {
         let (megabits, took) = network.run(slow, 5.0, 1.6e5);
         assert!(megabits > 0.9 && took < 250.0, "{megabits}, {took} ms");
         assert!(network.lost < 10, "{} lost after that", network.lost);
+    }
+
+    #[test]
+    fn a_silence_ends_even_if_more_is_on_its_way_than_this_knows() {
+        let start = Instant::now();
+        let mut carrying = Carrying::new(PACKET as u16, start);
+        carrying.sends(start, 50 * PACKET);
+        // `quinn` sends some packets without a word about them, and only sends what fits with those.
+        let really = carrying.under_way + 5 * PACKET;
+        let fits = |milliseconds| {
+            let now = start + Duration::from_millis(milliseconds);
+            really + PACKET < carrying.under_way + carrying.after_silence(now)
+        };
+        assert!(!fits(150), "nobody knows yet that it is silent");
+        assert!(fits(1000), "it waits forever");
     }
 
     #[test]

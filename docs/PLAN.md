@@ -2834,8 +2834,10 @@ Results so far:
     - From 20 to 2, 11 and 20 Mbit/s, nothing stands still any more, after 0.3 to 1.4 seconds. This is one run each as well.
   - [ ] "chaos" still stands still at 0.5 and 1 Mbit/s: a page that scrolls fast needs more for five pictures per second. Not measured with
     this version: Fae in a browser, without a GPU, and several people on real networks.
-  - [ ] After a silence of 3.3 seconds, a connection that loses 2% sometimes needs 1 to 3 seconds more until it goes on. The test for it in
-    `lanes.rs` fails in about one of eight runs, with these changes and without them. Nobody knows why yet.
+  - [x] After a silence, a connection sometimes needed 1 to 3 seconds more until it went on. `quinn` sends some packets without telling
+    `carrying.rs`, so what was allowed after a silence didn't fit, and each new try failed in the same way. Now each one allows more. After
+    3.3 seconds of silence with 2% lost, 5 of 48 runs took more than 0.6 seconds to go on, and now none of 48. Only measured in that test,
+    not in a session. Keys still take 10.8 ms for nine out of ten.
   - [ ] The ideal and the highest bits per second as settings, with a limit for administrators.
   - [ ] A setting "Video format" beside "Use less data": Automatic, H.264 or AV1, for each person and connection. It decides only the
     format. Choices that aren't possible are gray and say why, and an administrator can turn AV1 off.
