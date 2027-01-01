@@ -11,8 +11,15 @@ const LATE: Duration = Duration::from_millis(50);
 /// somewhere, because this sends more than the connection can carry.
 const QUEUE: Duration = Duration::from_millis(20);
 
+/// What waited came in one after the other for this long, so its speed is that of the connection.
+const WELL_MEASURED: Duration = Duration::from_millis(100);
+
 /// If all are this late, they show how little the connection carries now.
 const FAR_TOO_LATE: Duration = Duration::from_millis(200);
+
+/// Pictures get smaller before this much of them waits. If they were too late first, none could be sent for a while,
+/// and what has moved far by then needs a large one again.
+const WAITING: Duration = Duration::from_millis(40);
 
 /// How often to change the rate, and how many pictures it takes to judge.
 const STEP: Duration = Duration::from_millis(500);
@@ -157,8 +164,8 @@ pub struct Rate {
     /// The best speed of a picture in this step, in kilobits per second. The connection carries at least
     /// that, however little was sent.
     seen: f64,
-    /// Those that were sent before the last one had arrived came right behind it. How much they had, in
-    /// kilobits, and how long that took, show the speed whatever waits.
+    /// Those that had to wait for the last one came right behind it, as fast as the connection carries them. How
+    /// much they had, in kilobits, and how long that took.
     behind: (f64, Duration),
     /// In a step, the slowest of all large ones, with the whole way: the connection carries at least so many
     /// kilobits per second.
@@ -179,6 +186,8 @@ pub struct Rate {
     late: Duration,
     /// How often lowering the rate hasn't changed that, and the rate before.
     in_vain: u32,
+    /// For how many steps nothing has waited since it was back at the limit.
+    calm: u32,
     before: f64,
 }
 
@@ -205,6 +214,7 @@ impl Rate {
             speeds: VecDeque::new(),
             late: Duration::ZERO,
             in_vain: 0,
+            calm: 0,
             before: 0.0,
         }
     }
@@ -269,6 +279,15 @@ impl Rate {
     /// Whether it is known to carry less than this.
     pub fn is_below(&self, kilobits_per_second: u32) -> bool {
         self.limit.is_some() && self.kilobits_per_second < kilobits_per_second
+    }
+
+    /// How many bytes the next picture may have if so many are on their way, so that they don't wait long. None as long
+    /// as the connection hasn't shown a limit.
+    pub fn room(&self, on_the_way: usize) -> Option<usize> {
+        self.limit?;
+        let time = self.fastest + WAITING;
+        let most = f64::from(self.kilobits_per_second) * 125.0 * time.as_secs_f64();
+        Some((most as usize).saturating_sub(on_the_way))
     }
 
     /// For the original pixels of a still picture, in kilobits per second.
@@ -348,14 +367,14 @@ impl Rate {
         let longer = took.saturating_sub(self.fastest).max(LARGE);
         self.seen = self.seen.max(kilobits / longer.as_secs_f64());
         let apart = now.duration_since(self.last_arrived);
-        if took > apart {
+        if took > apart + self.fastest {
             self.behind.0 += kilobits;
             self.behind.1 += apart;
         }
         self.last_arrived = now;
-        if self.behind.1 > LARGE * 2 {
-            self.seen = self.seen.max(self.behind.0 / self.behind.1.as_secs_f64());
-        }
+        let queued =
+            (self.behind.1 > LARGE * 2).then(|| self.behind.0 / self.behind.1.as_secs_f64());
+        self.seen = self.seen.max(queued.unwrap_or(0.0));
         if bytes > PROOF {
             self.proven = self.proven.min(kilobits / took.as_secs_f64().max(0.001));
         }
@@ -364,7 +383,8 @@ impl Rate {
         let time = now.duration_since(self.started);
         let late = self.fastest_now.saturating_sub(self.fastest);
         // It carries far less than before. Until five more have arrived, seconds could pass.
-        let is_far_slower = late > FAR_TOO_LATE && self.pictures >= SEVERAL as u32;
+        let is_far_slower =
+            late > FAR_TOO_LATE && self.pictures >= SEVERAL as u32 && time > WELL_MEASURED;
         let rate = f64::from(self.kilobits_per_second);
         let proven = if self.proven < f64::MAX {
             self.proven
@@ -386,7 +406,22 @@ impl Rate {
         let carried = self.bytes as f64 * 8.0 / 1000.0 / time.as_secs_f64();
         // If something needs little, that proves little about a connection that was too slow before.
         let likely = carried * 1.5;
-        let rate = if self.in_vain >= IN_VAIN && carried <= rate {
+        let queued = queued.filter(|_| late > QUEUE && self.behind.1 > WELL_MEASURED);
+        // If less arrives than is sent, it will have to wait soon.
+        let is_calm = late.is_zero() && carried > rate * 0.95;
+        let calm = if is_calm { self.calm + 1 } else { 0 };
+        // Below that as long as something waits, so that the connection catches up. On a slow one, a single
+        // picture before this one takes long as well, and that is no queue.
+        let below = |speed: f64| {
+            let one = carried * time.as_secs_f64() / f64::from(self.pictures) / speed;
+            speed * (0.9 - (late.as_secs_f64() - one).clamp(0.0, 0.4))
+        };
+        let rate = if let Some(speed) = queued.filter(|speed| *speed > rate * CLEARLY) {
+            // It waits because of what was sent before, and it carries more than was believed.
+            self.limit = Some(speed);
+            self.was_low = true;
+            below(speed).max(rate)
+        } else if self.in_vain >= IN_VAIN && carried <= rate {
             let is_other = self.is_far_longer(self.fastest_now);
             (self.fastest, self.late) = (self.fastest.max(self.fastest_now), Duration::ZERO);
             self.in_vain = 0;
@@ -399,6 +434,10 @@ impl Rate {
                 self.limit = Some(self.before);
                 self.before
             }
+        } else if let Some(speed) = queued {
+            self.limit = Some(speed);
+            self.was_low = true;
+            below(speed)
         } else if late > QUEUE {
             // If little was sent, that says little about the connection.
             let lower = (carried.max(self.seen) * 0.85)
@@ -432,11 +471,15 @@ impl Rate {
             rate
         } else if rate < likely {
             // It worked up to here. More may work too, but probably not much more.
-            rate * 1.03
+            // The longer nothing waits, the likelier it is.
+            rate * (1.0 + 0.03 * f64::from(1_u32 << (calm.clamp(1, 4) - 1)))
         } else {
             // Small pictures say nothing about more.
             rate
         };
+        // Below the limit it only comes back to what it was.
+        let is_back = self.limit.is_none_or(|limit| rate >= limit.floor());
+        self.calm = if is_back { calm } else { 0 };
         self.kilobits_per_second = (rate as u32).clamp(LOWEST, HIGHEST);
         (self.started, self.bytes, self.pictures) = (now, 0, 0);
         (self.fastest_now, self.seen) = (Duration::MAX, 0.0);
@@ -954,6 +997,10 @@ mod tests {
                 if rate.kilobits_per_second < PLENTY && time - last < 0.15 {
                     largest = largest.min(rate.kilobits_per_second as usize * 125 / 30);
                 }
+                let waiting = on_the_way.iter().map(|sent| sent.2).sum();
+                if let Some(room) = rate.room(waiting) {
+                    largest = largest.min(room.max(rate.kilobits_per_second as usize * 125 / 120));
+                }
                 let least = smallest(is_av1, (time - last) * 3200.0);
                 // More than this is as good as it gets.
                 let bytes = (largest as f64).clamp(least, (least * 10.0).min(320_000.0));
@@ -1003,6 +1050,41 @@ mod tests {
         // 60 kilobits in 0.1 seconds.
         let found = rate.kilobits_per_second;
         assert!((550..1_000).contains(&found), "{found}");
+    }
+
+    /// It was taken for a third of what it carries, and nothing waits. 3% more twice a second would take 18 seconds.
+    #[test]
+    fn it_soon_finds_out_that_it_expected_far_too_little() {
+        let now = Instant::now();
+        let mut rate = Rate::new(now);
+        rate.arrived(500, Duration::from_millis(40), true, now);
+        (rate.first, rate.was_low) = (None, true);
+        (rate.kilobits_per_second, rate.limit) = (700, Some(700.0));
+        let (mut sent, mut free) = (now, now);
+        for _ in 0..5 * 30 {
+            sent += Duration::from_secs(1) / 30;
+            let bytes = rate.kilobits_per_second as usize * 125 / 30;
+            // 2 Mbit/s with 40 ms.
+            free = free.max(sent) + Duration::from_secs_f64(bytes as f64 / 250_000.0);
+            let arrives = free + Duration::from_millis(40);
+            rate.arrived(bytes, arrives - sent, false, arrives);
+        }
+        let found = rate.kilobits_per_second;
+        assert!((1_500..2_300).contains(&found), "{found}");
+    }
+
+    #[test]
+    fn pictures_get_smaller_the_more_are_on_their_way() {
+        let now = Instant::now();
+        let mut rate = Rate::new(now);
+        rate.arrived(10_000, Duration::from_millis(40), true, now);
+        // Without a limit, it is as good as ever.
+        assert_eq!(rate.room(1_000_000), None);
+        (rate.kilobits_per_second, rate.limit) = (8_000, Some(8_000.0));
+        // One megabyte per second, for the 40 ms of the way and 40 more.
+        assert_eq!(rate.room(0), Some(80_000));
+        assert_eq!(rate.room(50_000), Some(30_000));
+        assert_eq!(rate.room(200_000), Some(0));
     }
 
     #[test]

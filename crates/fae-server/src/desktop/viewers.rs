@@ -283,6 +283,8 @@ pub struct Next {
     pub kilobits_per_second: u32,
     /// The same if it is only the original pixels of a still picture.
     pub for_still: u32,
+    /// How many bytes fit on their way without waiting long. None if nobody's connection has a limit.
+    pub room: Option<usize>,
     /// Everyone who gets it wants only `Picture::data`.
     pub only_data: bool,
 }
@@ -302,6 +304,11 @@ impl Viewer {
         } else {
             rate
         }
+    }
+
+    fn room(&self) -> Option<usize> {
+        let on_the_way = self.on_the_way.iter().map(|sent| sent.bytes).sum();
+        self.rate.room(on_the_way)
     }
 
     /// Whether their connection can carry more pictures than usual.
@@ -761,6 +768,7 @@ impl Viewers {
         let next = Next {
             whole: is_taped && list.tapes.like_whole() || next().any(|viewer| viewer.needs_whole),
             kilobits_per_second: rate,
+            room: next().filter_map(Viewer::room).min(),
             for_still: still.min().map_or(rate, |still| still.max(rate)),
             only_data: !(is_taped && list.tapes.are_on()) && next().all(|viewer| viewer.wants_less),
         };

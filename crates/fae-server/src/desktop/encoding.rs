@@ -386,6 +386,10 @@ impl Work {
         if rate < PLENTY && self.shown.is_some_and(|shown| now - shown < STILL) {
             largest = largest.min(rate as usize * 125 / FEWEST);
         }
+        if let Some(room) = next.room {
+            // Half of what it carries in the time of a picture, so that it catches up.
+            largest = largest.min(room.max(rate as usize * 125 / 120));
+        }
         self.shown = Some(now);
         match (self.encoder.as_mut()).map(|encoder| encoder.suit(next.kilobits_per_second)) {
             Some(Ok(is_new)) => self.is_new |= is_new,
