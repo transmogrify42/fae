@@ -52,7 +52,15 @@ Only you see the answers. The agent receives the text that was on the screen and
 
 To record something specific, turn on **Record this desktop** in the settings, and turn it off when you are done. The recording is in the same list as those of time travel.
 
-You can only play recordings in Fae. It isn't possible yet to save one as a video file.
+## Export
+
+Recordings play only in Fae. To show one to someone who doesn't use Fae, or to edit it, export it as an MP4 video, which other players and video editors can open. The video has the sound of the recording, and everyone's pointers and drawings.
+
+To export a whole recording, move the pointer over it in the list of recordings and choose **Export**. To export only a part, open the recording, drag over that part of the timeline, and choose **Export** next to the timeline.
+
+The server makes the video, which can take several minutes for a long recording, and then it is downloaded to the local computer. Unlike the recording, the video isn't encrypted, so anyone who has the file can watch it.
+
+On a shared server, a [policy](/fae/administration/security/policies/) that stops people from downloading files also stops them from exporting recordings.
 
 ## Storage
 

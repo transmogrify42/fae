@@ -2827,7 +2827,7 @@ Results so far:
   decode it. Look at what its patents mean for Fae first.
 - [ ] Errors on the page of browsers have a better place and plainer words than the line for
   "Connecting…". Needs a picture first.
-- [ ] Recordings can be exported as MP4, a whole one or the part that someone chooses, with its sound, in the app and in browsers. The
+- [x] Recordings can be exported as MP4, a whole one or the part that someone chooses, with its sound, in the app and in browsers. The
   file isn't encrypted, and the person hears that before. It follows the policies for taking files out of the desktop.
   - Done: the server makes the video (`desktop/exporting.rs`), and the app and browsers save it like any download, with
     progress, pause and cancel. After a lost connection it goes on, because the server keeps the last video for 10 minutes.
@@ -2835,8 +2835,9 @@ Results so far:
     pictures each second, and one size. The MP4 file and its AAC sound come from crates in Rust, the video from x264.
   - 19 seconds of 1080p with a playing video took 5 seconds on 4 cores, and became 14 MB. 13 seconds at 1280x800 took 1 to
     1.4 seconds, and became 2 to 3 MB. One hour of constant movement at 1080p would take about 16 minutes.
-  - Left: the buttons on the play bar and in the list of recordings are built but hidden (`videos` in `viewers/people.rs`) until their design is approved. Then the docs.
-  - Untested: macOS, Windows, recordings from GPU encoders, Safari and Firefox.
+  - **Export** is on the play bar, for the chosen part or all of it, and in the list of recordings when one is pointed at.
+  - Untested: the last step in the app, where the system asks where to save, touch screens, macOS, Windows, recordings from
+    GPU encoders, Safari and Firefox.
 - [ ] Audits of the features and the ease of use of these, compared with Fae.
 
 ## Open questions
