@@ -54,13 +54,9 @@ To record something specific, turn on **Record this desktop** in the settings, a
 
 ## Export
 
-Recordings play only in Fae. To show one to someone who doesn't use Fae, or to edit it, export it as an MP4 video, which other players and video editors can open. The video has the sound of the recording, and everyone's pointers and drawings.
+To save a recording as an MP4 video, point at it in the list and choose **Export**. To save only a part, open the recording, drag over that part of the timeline, and choose **Export**.
 
-To export a whole recording, move the pointer over it in the list of recordings and choose **Export**. To export only a part, open the recording, drag over that part of the timeline, and choose **Export** next to the timeline.
-
-The server makes the video, which can take several minutes for a long recording, and then it is downloaded to the local computer. Unlike the recording, the video isn't encrypted, so anyone who has the file can watch it.
-
-On a shared server, a [policy](/fae/administration/security/policies/) that stops people from downloading files also stops them from exporting recordings.
+Exported videos aren't encrypted.
 
 ## Storage
 
