@@ -337,14 +337,8 @@ impl Timeline {
             let middle = place((chosen.from + chosen.to) / 2.0).clamp(area.left(), area.right());
             let above = pos2(middle, area.top() - 14.0);
             has_card = true;
-            match draw_chosen(ui.ctx(), above, chosen, time, can_ask) {
-                Some(Answer::Zoom) => {
-                    let middle = (chosen.from + chosen.to) / 2.0;
-                    self.shown = Some(chosen.zoom(1.1, middle, whole));
-                    self.chosen = None;
-                }
-                Some(Answer::Ask) => wish = Some(Wish::Ask),
-                None => {}
+            if draw_chosen(ui.ctx(), above, chosen, time, can_ask) {
+                wish = Some(Wish::Ask);
             }
         }
         // Its buttons are where this would be.
@@ -535,19 +529,14 @@ fn keep_above(context: &Context, shown: &egui::Response, above: Pos2) {
     }
 }
 
-enum Answer {
-    Zoom,
-    Ask,
-}
-
-/// What to do with the part that someone has chosen.
+/// The part that someone has chosen. Returns whether they want to ask about it.
 fn draw_chosen(
     context: &Context,
     above: Pos2,
     chosen: Part,
     time: &dyn Fn(u32) -> String,
     can_ask: bool,
-) -> Option<Answer> {
+) -> bool {
     let there = Area::new(Id::unique("what is chosen"))
         .order(Order::Foreground)
         .pivot(Align2::CENTER_BOTTOM)
@@ -564,15 +553,9 @@ fn draw_chosen(
                     ui.spacing_mut().item_spacing.x = 6.0;
                     let [from, to] = [chosen.from, chosen.to].map(|at| time(at as u32));
                     ui.label(format!("{from} to {to}"));
-                    ui.add_space(8.0);
-                    let mut answer = None;
-                    if button(ui, "Zoom in", false, vec2(0.0, 36.0)).clicked() {
-                        answer = Some(Answer::Zoom);
-                    }
-                    if can_ask && button(ui, "Ask an agent", false, vec2(0.0, 36.0)).clicked() {
-                        answer = Some(Answer::Ask);
-                    }
-                    answer
+                    // As high and as wide as with a button.
+                    ui.allocate_space(vec2(4.0, 36.0));
+                    can_ask && button(ui, "Ask an agent", false, vec2(0.0, 36.0)).clicked()
                 })
                 .inner
             })

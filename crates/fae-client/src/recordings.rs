@@ -590,45 +590,66 @@ fn recording_row(
     let about = format!("{day} at {}{how_long}, {bytes}", time(recording.started));
     let (area, response) = ui.allocate_exact_size(vec2(ui.available_width(), 52.0), Sense::click());
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{title}, {about}")));
-    if response.hovered() {
-        let wide = area.expand2(vec2(10.0, 0.0));
+    // Over its buttons, too.
+    let wide = area.expand2(vec2(10.0, 0.0));
+    let is_pointed_at = ui.rect_contains_pointer(wide);
+    if is_pointed_at {
         ui.painter().rect_filled(wide, 12.0, colors.fill);
+    }
+    ring(ui, &response, 12.0);
+    let mut click = response.clicked().then_some(Click::Watch);
+    let mut words = area;
+    if (may_delete || may_export) && !recording.is_on {
+        // The buttons only show when someone may want them, which nothing tells on a touch screen.
+        let id = response.id.with("buttons");
+        let has_focus = ui.data(|data| data.get_temp(id).unwrap_or(false));
+        let is_touch = ui.input(|input| input.has_touch_screen());
+        let shows = is_pointed_at || is_sure || is_touch || has_focus || response.has_focus();
+        let mut takes_focus = false;
+        let layout = Layout::right_to_left(Align::Center);
+        let buttons =
+            ui.scope_builder(egui::UiBuilder::new().max_rect(area).layout(layout), |ui| {
+                if !shows {
+                    ui.set_opacity(0.0);
+                }
+                // They would all sound the same.
+                let when = format!("{day} at {}", time(recording.started));
+                let mut offer = |ui: &mut Ui, text, is_main, does| {
+                    let button = button(ui, text, is_main, vec2(0.0, 32.0));
+                    let name = format!("{text} {when}");
+                    button.widget_info(|| WidgetInfo::labeled(Role::Button, true, name.clone()));
+                    takes_focus |= button.has_focus();
+                    if button.clicked() {
+                        click = Some(does);
+                    }
+                };
+                if may_delete {
+                    let text = if is_sure {
+                        "Delete for good?"
+                    } else {
+                        "Delete"
+                    };
+                    offer(ui, text, is_sure, Click::Delete);
+                }
+                if may_export && !is_sure {
+                    offer(ui, "Export", false, Click::Export);
+                }
+            });
+        if shows {
+            words.max.x = buttons.response.rect.left() - 8.0;
+        }
+        if takes_focus != has_focus {
+            ui.data_mut(|data| data.insert_temp(id, takes_focus));
+            ui.ctx().request_repaint();
+        }
     }
     let left = area.left_center();
     let font = egui::FontId::proportional;
-    let painter = ui.painter().with_clip_rect(area);
+    let painter = ui.painter().with_clip_rect(words);
     let above = Align2::LEFT_BOTTOM;
     painter.text(left + vec2(0.0, 1.0), above, title, font(15.0), colors.text);
     let below = Align2::LEFT_TOP;
     painter.text(left + vec2(0.0, 2.0), below, about, font(13.0), colors.dim);
-    ring(ui, &response, 12.0);
-    let mut click = response.clicked().then_some(Click::Watch);
-    if (may_delete || may_export) && !recording.is_on {
-        let layout = Layout::right_to_left(Align::Center);
-        ui.scope_builder(egui::UiBuilder::new().max_rect(area).layout(layout), |ui| {
-            // They would all sound the same.
-            let when = format!("{day} at {}", time(recording.started));
-            let mut offer = |ui: &mut Ui, text, is_main, does| {
-                let button = button(ui, text, is_main, vec2(0.0, 32.0));
-                let name = format!("{text} {when}");
-                button.widget_info(|| WidgetInfo::labeled(Role::Button, true, name.clone()));
-                if button.clicked() {
-                    click = Some(does);
-                }
-            };
-            if may_delete {
-                let text = if is_sure {
-                    "Delete for good?"
-                } else {
-                    "Delete"
-                };
-                offer(ui, text, is_sure, Click::Delete);
-            }
-            if may_export {
-                offer(ui, "Export", false, Click::Export);
-            }
-        });
-    }
     click
 }
 

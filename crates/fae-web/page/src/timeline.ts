@@ -142,10 +142,6 @@ export class Timeline {
     this.#period = find(".period");
     this.#there = find(".there");
     this.#card = find(".chosen");
-    find(".zoom").addEventListener("click", () => {
-      this.show(this.#chosen);
-      this.choose(undefined);
-    });
     this.#picture = find("canvas");
     this.#bar.addEventListener("input", () => this.onSeek(Number(this.#bar.value)));
     element.addEventListener("pointerdown", (event) => this.#press(event));
