@@ -43,6 +43,11 @@ pub struct Encoder {
     /// Added to the quality of each block of 16 by 16 pixels.
     offsets: Vec<i8>,
     data: Vec<u8>,
+    /// How coarse the last frame is, from 0 to 51.
+    quantizer: u8,
+    /// Where each block of 16 by 16 pixels probably was in the last frame. It is only one of the places where the
+    /// encoder looks.
+    hints: Vec<NVENC_EXTERNAL_ME_HINT>,
 }
 
 /// The encoder's name for the memory with the picture.
@@ -84,6 +89,8 @@ impl Encoder {
             config,
             offsets: vec![0; blocks(settings.width) * blocks(settings.height)],
             data: Vec::new(),
+            quantizer: 0,
+            hints: vec![hint(0); blocks(settings.width) * blocks(settings.height)],
         };
         encoder.start()?;
         Ok(encoder)
@@ -148,6 +155,19 @@ impl Encoder {
         self.session.context.finish()
     }
 
+    /// Copies the brightness of these columns of the picture off the GPU, row by row.
+    pub fn brightness(&self, columns: Range<usize>, bytes: &mut [u8]) -> Result<(), String> {
+        let rows = 0..self.settings.height.into();
+        self.picture.download_part(columns, rows, bytes)
+    }
+
+    /// Says how many rows further down the content of the next frame was in the last one. By itself, the encoder
+    /// only finds what has moved a few pixels.
+    pub fn expect(&mut self, down: i32) {
+        let down = if down.abs() <= FARTHEST { down } else { 0 };
+        self.hints.fill(hint(down));
+    }
+
     /// Encodes the picture as well as that is possible with about this many bytes. A
     /// `whole` frame can be decoded without those before it.
     pub fn show(&mut self, whole: bool, largest: usize) -> Result<&[u8], String> {
@@ -160,9 +180,15 @@ impl Encoder {
         self.encode(whole)
     }
 
+    /// How coarse the last frame is on average, from 0 to 51.
+    pub fn quantizer(&self) -> u8 {
+        self.quantizer
+    }
+
     /// Improves only these rows of the last picture. Blocks of 16 rows belong together. The
     /// quantizer sets the quality, from 0 (best) to 51.
     pub fn improve(&mut self, rows: Range<u16>, quantizer: u8) -> Result<&[u8], String> {
+        self.expect(0);
         let quantizer = quantizer.min(WORST);
         let across = blocks(self.settings.width);
         for (row, offsets) in (0_u16..).step_by(16).zip(self.offsets.chunks_mut(across)) {
@@ -248,7 +274,11 @@ impl Encoder {
         // the frame is done, which locking the output waits for.
         session.context.with(|| unsafe {
             call!(session, nvEncMapInputResource(&mut map), "use the picture")?;
+            let mut each = [NVENC_EXTERNAL_ME_HINT_COUNTS_PER_BLOCKTYPE::default(); 2];
+            each[0].set_numCandsPerBlk16x16(1);
             let mut params = NV_ENC_PIC_PARAMS {
+                meHintCountsPerBlock: each,
+                meExternalHints: self.hints.as_mut_ptr(),
                 version: sys::PIC_PARAMS_VER,
                 inputWidth: self.settings.width.into(),
                 inputHeight: self.settings.height.into(),
@@ -267,7 +297,8 @@ impl Encoder {
                 ..Default::default()
             };
             let encoded = call!(session, nvEncEncodePicture(&mut params), "encode a frame")
-                .and_then(|()| read(session, self.output, &mut self.data));
+                .and_then(|()| read(session, self.output, &mut self.data))
+                .map(|quantizer| self.quantizer = quantizer);
             let mapped = map.mappedResource;
             encoded.and(call!(
                 session,
@@ -306,12 +337,12 @@ impl Drop for Encoder {
 /// Waits for the frame and copies it.
 ///
 /// # Safety
-/// The output has to belong to the session, with a frame on its way there.
+/// The output has to belong to the session, with a frame on its way there. Returns how coarse it is.
 unsafe fn read(
     session: &Session,
     output: NV_ENC_OUTPUT_PTR,
     data: &mut Vec<u8>,
-) -> Result<(), String> {
+) -> Result<u8, String> {
     let mut lock = NV_ENC_LOCK_BITSTREAM {
         version: sys::LOCK_BITSTREAM_VER,
         outputBitstream: output,
@@ -326,8 +357,9 @@ unsafe fn read(
             lock.bitstreamBufferPtr.cast(),
             size,
         ));
-        call!(session, nvEncUnlockBitstream(output), "finish a frame")
+        call!(session, nvEncUnlockBitstream(output), "finish a frame")?;
     }
+    Ok(lock.frameAvgQP.min(WORST.into()) as u8)
 }
 
 /// The driver's own settings for encoding fast without delay.
@@ -401,9 +433,24 @@ fn limit(config: &mut NV_ENC_CONFIG, rate: u32, frame: u32) {
     config.rcParams.vbvInitialDelay = frame;
 }
 
+/// Measured: hints of more rows than this change nothing.
+const FARTHEST: i32 = 127;
+
+/// One place to look in: so many rows further down in the last frame.
+fn hint(down: i32) -> NVENC_EXTERNAL_ME_HINT {
+    let mut hint = NVENC_EXTERNAL_ME_HINT::default();
+    hint.set_mvy(down);
+    hint.set_lastofPart(1);
+    hint.set_lastOfMB(1);
+    hint
+}
+
 fn initial(settings: Settings, config: &mut NV_ENC_CONFIG) -> NV_ENC_INITIALIZE_PARAMS {
     let (width, height) = (settings.width.into(), settings.height.into());
-    NV_ENC_INITIALIZE_PARAMS {
+    let mut each = [NVENC_EXTERNAL_ME_HINT_COUNTS_PER_BLOCKTYPE::default(); 2];
+    each[0].set_numCandsPerBlk16x16(1);
+    let mut params = NV_ENC_INITIALIZE_PARAMS {
+        maxMEHintCountsPerBlock: each,
         version: sys::INITIALIZE_PARAMS_VER,
         encodeGUID: sys::CODEC_H264,
         presetGUID: sys::PRESET_P4,
@@ -417,7 +464,9 @@ fn initial(settings: Settings, config: &mut NV_ENC_CONFIG) -> NV_ENC_INITIALIZE_
         enablePTD: 1,
         encodeConfig: config,
         ..Default::default()
-    }
+    };
+    params.set_enableExternalMEHints(1);
+    params
 }
 
 #[cfg(test)]

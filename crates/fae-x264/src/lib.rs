@@ -2,7 +2,7 @@
 
 mod moved;
 
-use moved::Moved;
+pub use moved::Moved;
 use std::ffi::c_int;
 use std::ops::Range;
 use std::ptr::NonNull;

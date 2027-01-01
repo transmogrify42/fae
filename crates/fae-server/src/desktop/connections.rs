@@ -513,7 +513,11 @@ async fn listen(
             continue;
         }
         match message {
-            ToServer::Arrived { picture, waited } => viewers.arrived(id, picture, waited),
+            ToServer::Arrived {
+                picture,
+                waited,
+                there,
+            } => viewers.arrived(id, picture, there, waited),
             ToServer::StartOver => viewers.start_over(id),
             ToServer::LessData(less) => viewers.want_less_data(id, less),
             ToServer::DecodesAv1(can) => viewers.decodes_av1(id, can),

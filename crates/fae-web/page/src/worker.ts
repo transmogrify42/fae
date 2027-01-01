@@ -575,11 +575,13 @@ async function connect(
   /** Since the page last asked. */
   let since = { at: performance.now(), frames: 0, bytes: 0 };
 
-  function confirm(picture: bigint, waited: number): void {
+  /** `there` is when all of it was there, and it `waited` so long after that. */
+  function confirm(picture: bigint, there: number, waited: number): void {
     connection.send((message) => {
       const arrived = message._initArrived();
       arrived.picture = picture;
       arrived.waited = Math.round(waited * 1000);
+      arrived.there = BigInt(Math.round(there * 1000));
     });
   }
 
@@ -594,8 +596,8 @@ async function connect(
     });
   }
 
-  /** `arrivedAt` is when all of it was there, less what others had waited for the screen until then. */
-  async function handle(message: ToClient, arrivedAt: number): Promise<End | undefined> {
+  /** `arrivedAt` is when all of it was `there`, less what others had waited for the screen until then. */
+  async function handle(message: ToClient, there: number, arrivedAt: number): Promise<End | undefined> {
     if (service?.handle(message)) {
       const which = message.which();
       if (which === ToClient.OPENED_DESKTOP || which === ToClient.OPENED_DESKTOP_ON) {
@@ -628,7 +630,7 @@ async function connect(
         if (player) {
           // Nobody sees it now, and the recording needs the time.
           queued--;
-          confirm(picture.number, 0);
+          confirm(picture.number, there, 0);
           break;
         }
         // Not how long it waits for the screen, so that the desktop doesn't send more than this can
@@ -636,7 +638,7 @@ async function connect(
         let isDecoded = false;
         const decoded = (): void => {
           isDecoded = true;
-          confirm(picture.number, Math.max(performance.now() - turns.waited - arrivedAt, 0));
+          confirm(picture.number, there, Math.max(performance.now() - turns.waited - arrivedAt, 0));
         };
         const takeTurn = async (): Promise<void> => {
           decoded();
@@ -844,9 +846,10 @@ async function connect(
       if (message.which() === ToClient.PICTURE && ++queued > MOST_QUEUED) {
         turns.hurry();
       }
-      const arrivedAt = performance.now() - turns.waited;
+      const there = performance.now();
+      const arrivedAt = there - turns.waited;
       last = last
-        .then(() => handle(message, arrivedAt))
+        .then(() => handle(message, there, arrivedAt))
         .then(
           (end) => end && finish(end),
           (reason: Error) => finish({ why: "final", reason: reason.message }),

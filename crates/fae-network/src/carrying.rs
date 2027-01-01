@@ -39,6 +39,12 @@ const HARDLY_LONGER: Duration = Duration::from_millis(10);
 /// If this part of a round trip gets lost, the connection carries far less than before.
 const TOO_MUCH_LOST: f64 = 0.2;
 
+/// If nothing was confirmed for this long and two round trips, what is on its way has probably been lost, but
+/// nobody knows that before something else arrives. So a bit more is sent then, and again after the same time.
+/// `quinn` itself waits twice as long each time, which can be 10 seconds after a silence of two.
+pub const SILENT: Duration = Duration::from_millis(200);
+const A_BIT: u64 = 3;
+
 /// Makes a `Carrying` for each connection.
 pub struct Factory;
 
@@ -163,6 +169,13 @@ impl Carrying {
             return (self.fits() / 2.0).max(4.0 * self.packet as f64) as u64;
         }
         ((self.fits() * GAIN) as u64).max(self.least())
+    }
+
+    /// Whether nobody has said anything for a long time, and nothing was sent either.
+    fn is_silent(&self, now: Instant) -> bool {
+        let way = self.way.unwrap_or_default();
+        let last = (self.sent.back()).map_or(self.arrived_at, |sent| sent.at.max(self.arrived_at));
+        self.under_way > 0 && now.saturating_duration_since(last) > SILENT + way * 2
     }
 
     fn sends(&mut self, now: Instant, bytes: u64) {
@@ -297,7 +310,11 @@ impl Controller for Carrying {
     }
 
     fn window(&self) -> u64 {
-        self.most()
+        let most = self.most();
+        if self.is_silent(Instant::now()) {
+            return most.max(self.under_way + A_BIT * self.packet);
+        }
+        most
     }
 
     fn clone_box(&self) -> Box<dyn Controller> {

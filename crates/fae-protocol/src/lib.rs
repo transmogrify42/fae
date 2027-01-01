@@ -240,6 +240,8 @@ pub enum ToServer<'a> {
         picture: u64,
         /// How long it was there until it was decoded.
         waited: Duration,
+        /// When all of it was there, by a clock of the client that only goes forward. None if it doesn't say.
+        there: Option<Duration>,
     },
     StartOver,
     Resize {
@@ -1606,12 +1608,15 @@ impl Received {
             Which::Received(picture) => ToServer::Arrived {
                 picture,
                 waited: Duration::ZERO,
+                there: None,
             },
             Which::Arrived(arrived) => {
                 let arrived = arrived?;
                 ToServer::Arrived {
                     picture: arrived.get_picture(),
                     waited: Duration::from_micros(arrived.get_waited().into()),
+                    there: Some(Duration::from_micros(arrived.get_there()))
+                        .filter(|there| !there.is_zero()),
                 }
             }
             Which::StartOver(()) => ToServer::StartOver,
@@ -2248,10 +2253,16 @@ impl ToServer<'_> {
                 scroll.set_x(x);
                 scroll.set_y(y);
             }
-            Self::Arrived { picture, waited } => {
+            Self::Arrived {
+                picture,
+                waited,
+                there,
+            } => {
                 let mut arrived = message.init_arrived();
                 arrived.set_picture(picture);
                 arrived.set_waited(u32::try_from(waited.as_micros()).unwrap_or(u32::MAX));
+                let there = there.unwrap_or_default().as_micros();
+                arrived.set_there(u64::try_from(there).unwrap_or(0));
             }
             Self::StartOver => message.set_start_over(()),
             Self::PasswordProof(proof) => message.set_password_proof(proof),
@@ -2974,6 +2985,7 @@ mod tests {
             ToServer::Arrived {
                 picture: u64::MAX,
                 waited: Duration::from_micros(1500),
+                there: Some(Duration::from_micros(1 << 40)),
             },
             ToServer::StartOver,
             ToServer::PasswordProof(&[5; 64]),

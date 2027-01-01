@@ -4,7 +4,7 @@ use super::Size;
 use super::converting::{Converted, InMemory};
 use super::details::Details;
 use super::exact::Exact;
-use super::rate::HIGHEST;
+use super::rate::FAST;
 use super::system::OnGpu;
 use fae_protocol::{Format, Strip};
 use fae_x264::{Picture, Settings};
@@ -71,6 +71,11 @@ pub trait DataEncoder: Send {
     /// quantizer sets the quality, from 0 (best) to 51.
     fn improve(&mut self, rows: Range<u16>, quantizer: u8) -> Result<&[u8], String>;
 
+    /// How coarse the last one is that was shown, from 0 to 51. None if nobody knows.
+    fn quantizer(&self) -> Option<u8> {
+        None
+    }
+
     /// The next picture is whole, and for this kind of connection from then on.
     fn suit(&mut self, _connection: Connection) -> Result<(), String> {
         Ok(())
@@ -85,6 +90,8 @@ pub struct X264 {
     /// Which blocks have changed since it got a picture.
     changed: Vec<bool>,
     frames_per_second: u16,
+    /// How coarse the last picture is, from 0 to 51.
+    quantizer: u8,
 }
 
 /// How good it makes a picture if there is room, from 0 (best) to 51.
@@ -106,11 +113,7 @@ impl Connection {
     /// How it is now, with so many kilobits per second. A bit less is no reason to change back,
     /// because each change needs a whole picture.
     fn now(self, before: Self, kilobits_per_second: u32) -> Self {
-        let enough = if before == Self::Fast {
-            HIGHEST / 2
-        } else {
-            HIGHEST
-        };
+        let enough = if before == Self::Fast { FAST / 2 } else { FAST };
         if kilobits_per_second >= enough {
             Self::Fast
         } else {
@@ -172,6 +175,7 @@ impl X264 {
         let encoder = Self {
             size,
             picture: Converted::new(size),
+            quantizer: 0,
             encoder: open(size, frames_per_second, QUALITY, connection, THREADS)?,
             changed: Vec::new(),
             frames_per_second,
@@ -212,7 +216,13 @@ impl DataEncoder for X264 {
         self.expect();
         let picture = picture(self.size, &self.picture.planes);
         let frame = self.encoder.show(picture, whole, largest);
-        Ok(frame.ok_or_else(failed)?.data)
+        let frame = frame.ok_or_else(failed)?;
+        self.quantizer = (f32::from(QUALITY) + frame.worse_by).clamp(0.0, 51.0) as u8;
+        Ok(frame.data)
+    }
+
+    fn quantizer(&self) -> Option<u8> {
+        Some(self.quantizer)
     }
 
     fn improve(&mut self, rows: Range<u16>, quantizer: u8) -> Result<&[u8], String> {
@@ -305,6 +315,11 @@ impl DataEncoder for Av1 {
         self.shown = Instant::now();
         self.encoder
             .show(Self::planes(&self.picture), whole, largest, new_blocks)
+    }
+
+    fn quantizer(&self) -> Option<u8> {
+        // H.264 ends at 51.
+        Some((u16::from(self.encoder.quantizer()) * 51 / 63) as u8)
     }
 
     /// Its quantizers go up to 63, but the good ones mean much the same as in H.264.
@@ -442,6 +457,15 @@ impl Encoder {
         }
         self.exact.load(changed);
         Ok(())
+    }
+
+    /// How coarse the last picture of a video is, from 0 to 51. None if nobody knows.
+    pub fn quantizer(&self) -> Option<u8> {
+        if self.was_small {
+            Some(0)
+        } else {
+            self.data.quantizer()
+        }
     }
 
     /// Rows from the top. Each pixel is blue, green, red and an unused byte.

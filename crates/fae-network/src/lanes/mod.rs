@@ -11,6 +11,7 @@ mod receiving;
 mod sending;
 mod speaking;
 
+use crate::carrying::SILENT;
 use fae_protocol::{Received, ToClient};
 use quinn::{Connection, SendDatagramError, SendStream};
 use receiving::Receiving;
@@ -23,7 +24,7 @@ use std::task::{Context, Poll, ready};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncRead, AsyncReadExt, ReadBuf};
 use tokio::sync::mpsc;
-use tokio::time::sleep_until;
+use tokio::time::{MissedTickBehavior, sleep_until};
 
 /// What a packet is, in its first byte. The first two are from the client.
 const HELLO: u8 = 0;
@@ -62,6 +63,12 @@ const KEPT: usize = 16 << 20;
 /// How often the client says hello, until something comes.
 const HELLOS: u32 = 10;
 const PAUSE: Duration = Duration::from_millis(500);
+
+/// How many bytes of packets QUIC may keep until it can send them.
+pub const BUFFER: usize = 64 << 10;
+
+/// Browsers need three for HTTP/3 itself.
+pub const UNI_STREAMS: u32 = 3;
 
 /// How many messages may wait for whoever reads them.
 const UNREAD: usize = 64;
@@ -133,6 +140,8 @@ pub async fn send(
     let mut stream: Vec<u8> = Vec::new();
     let mut waiting: VecDeque<Vec<u8>> = VecDeque::new();
     let mut waiting_bytes = 0;
+    let mut looks = tokio::time::interval(SILENT);
+    looks.set_missed_tick_behavior(MissedTickBehavior::Delay);
     loop {
         // Everything that has arrived, as long as there is room.
         while stream.len() + waiting_bytes < WAITING
@@ -183,7 +192,7 @@ pub async fn send(
                 mouth.hear(packets, &asked);
                 let asked = packets.unwrap(&asked);
                 can_receive = true;
-                for packet in sending.answer(asked, connection.rtt(), WAITING.saturating_sub(waiting_bytes)) {
+                for packet in sending.answer(asked, connection.rtt(), WAITING.saturating_sub(waiting_bytes), Instant::now()) {
                     waiting_bytes += packet.len();
                     waiting.push_front(packets.wrap(packet));
                 }
@@ -196,6 +205,7 @@ pub async fn send(
                     Err(reason) => return Err(io::Error::other(reason)),
                 }
                 let packet = waiting.pop_front().unwrap_or_default();
+                sending.goes_out(packets.unwrap(&packet), goes_out(connection));
                 waiting_bytes -= packet.len() - packets.wrap(Vec::new()).len();
             }
             written = to.write(&stream), if !stream.is_empty() => {
@@ -203,6 +213,11 @@ pub async fn send(
             }
             count = from.read_buf(&mut read), if has_room && !has_ended => {
                 has_ended = count? == 0;
+            }
+            _ = looks.tick(), if !waiting.is_empty() || !stream.is_empty() => {
+                // After a silence, `carrying` lets a bit more through. `quinn` only asks it when something
+                // happens, and setting what is set already is enough for that.
+                connection.set_max_concurrent_uni_streams(UNI_STREAMS.into());
             }
             () = wait(look_at) => {
                 if let Some(packet) = sending.look(connection.rtt(), Instant::now()) {
@@ -212,6 +227,14 @@ pub async fn send(
             }
         }
     }
+}
+
+/// When the last packet in QUIC's buffer goes out, at the speed that it sends with now.
+fn goes_out(connection: &Connection) -> Instant {
+    let before = BUFFER.saturating_sub(connection.datagram_send_buffer_space());
+    let path = connection.stats().path;
+    let round_trips = before as f64 / path.cwnd.max(1) as f64;
+    Instant::now() + path.rtt.mul_f64(round_trips)
 }
 
 async fn wait(until: Option<Instant>) {

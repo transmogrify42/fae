@@ -769,14 +769,14 @@ mod tests {
         let (owner, _to_owner) = join(&viewers);
         show(&viewers, 1, true);
         viewers.record(owner.id, true);
-        viewers.arrived(owner.id, 1, Duration::ZERO);
+        viewers.arrived(owner.id, 1, None, Duration::ZERO);
         assert_eq!(viewers.whole_needed(Group::Main), Some(true));
         show(&viewers, 2, true);
         // The pictures wait for whoever watches, as without a recording. On a busy computer, the first
         // one took a while, and the second may take twice as long.
         std::thread::sleep(Duration::from_millis(500));
         assert_eq!(viewers.whole_needed(Group::Main), None);
-        viewers.arrived(owner.id, 2, Duration::ZERO);
+        viewers.arrived(owner.id, 2, None, Duration::ZERO);
         assert_eq!(viewers.whole_needed(Group::Main), Some(false));
         show(&viewers, 3, false);
 

@@ -2,7 +2,7 @@
 
 use super::certificates::{Certificates, provider};
 use super::web_transport::HTTP3;
-use fae_network::carrying;
+use fae_network::{carrying, lanes};
 use fae_protocol::ALPN;
 use fae_protocol::web::HTTP;
 use quinn::crypto::rustls::QuicServerConfig;
@@ -16,9 +16,6 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, UdpSocket};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio_rustls::TlsAcceptor;
-
-/// How many bytes of packets QUIC may keep until it can send them.
-const PACKETS: usize = 64 << 10;
 
 /// The same number for UDP and TCP.
 pub struct Port {
@@ -95,15 +92,15 @@ pub fn quic(
     let mut config = ServerConfig::with_crypto(Arc::new(QuicServerConfig::try_from(tls)?));
     let mut transport = quinn::TransportConfig::default();
     // Everything goes through one stream that the client opens. Browsers need another one to
-    // start with, and three for HTTP/3 itself.
+    // start with.
     transport
         // It measures how much the network carries. The usual ones slow down whenever
         // something is lost, which is most of the time on some wireless networks.
         .congestion_controller_factory(Arc::new(carrying::Factory))
         // Sound goes ahead of pictures, but not of what is in here already.
-        .datagram_send_buffer_size(PACKETS)
+        .datagram_send_buffer_size(lanes::BUFFER)
         .max_concurrent_bidi_streams(VarInt::from_u32(2))
-        .max_concurrent_uni_streams(VarInt::from_u32(3))
+        .max_concurrent_uni_streams(lanes::UNI_STREAMS.into())
         .max_idle_timeout(Some(Duration::from_secs(15).try_into()?));
     config.transport_config(Arc::new(transport));
     let endpoint = Endpoint::new(

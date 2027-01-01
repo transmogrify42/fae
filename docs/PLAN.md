@@ -2805,13 +2805,23 @@ Results so far:
   - Learned: fewer pictures don't always save data. AV1 finds text that has moved a little, and needs 1 to 5 kB for it. After a gap it
     has moved too far, and a picture takes 30 kB. At the same 5 Mbit/s, AV1's text can be read while it scrolls. H.264's could in some
     runs only.
-  - [ ] Quality and pictures per second together. Nothing is searched while it runs. A small table, made beforehand from
-    recordings of text and film, says how many pictures there should be: 60, 30, 20 or 15. It is looked up with what the connection
-    carries, divided by how hard the content is, which the encoder's own sizes and qualities show. It goes down at once, and up only
-    when there is clearly room. On a good connection it isn't used at all. Typing and small changes never wait for it.
-    - First: charts of quality against data for each number of pictures, with samples, to see where text stops being readable.
-    - One person with a poor connection doesn't lower it for others. Sound, files and the clipboard need room as well. That little was
-      sent doesn't mean that little can be. What each picture costs in time is measured before this goes in.
+  - [x] Quality and pictures per second together (`rate.rs`). The client says when each picture was there, and the desktop sets one target in
+    bits per second from that. Each picture gets its part of it. First the quality falls, and when a picture would get too coarse, there are
+    fewer as well, and both lose the same share. Video aims at 10 Mbit/s at 1080p and 15 at 4K, and may take 14 and 35 for a moment. Still
+    pictures don't count. 23 simulated connections check it (`rate/cases.rs`).
+  - [x] On slow connections, H.264 shows more than AV1. Single runs in the app at 1080p with 40 ms: a film has 59 to 60 pictures per second
+    at 2 Mbit/s with H.264 and 32 to 35 with AV1, and a page that scrolls fast 10 to 17 and 3. AV1's text is clearer while it moves. So
+    AV1 is only used with "Use less data".
+  - [x] After a silence, `quinn` waits twice as long each time before it sends again. Fae tries again every 200 ms.
+  - [x] Packets that were only late were sent a second time. At 2 Mbit/s, that took up to a third of the data.
+  - [x] A delay that varies, a way that gets longer, a second drop right after the first, and a connection that gets faster while pictures
+    are large: each was taken for something else, and has its own simulated connection now.
+  - Measured on 1 January in the app, 1080p, one run each, with 40 ms. At 2 Mbit/s: a film 59 to 60 pictures per second, a document 20 to 36, a
+    page that scrolls fast 11 to 17 with a pause of 0.6 s, and keys within 65 to 68 ms. From 20 to 2 Mbit/s, the longest pause is 0.5 s. Back
+    at 11, everything has 52 to 61 again.
+  - [ ] "chaos" still stands still for 12 to 17 of 60 seconds, with pauses of up to 3 s. The results differ from run to run, and it isn't
+    clearly better than before. Not measured with this version: Fae in a browser, without a GPU, and several people on real networks.
+  - [ ] The ideal and the highest bits per second as settings, with a limit for administrators.
   - [ ] A setting "Video format" beside "Use less data": Automatic, H.264 or AV1, for each person and connection. It decides only the
     format. Choices that aren't possible are gray and say why, and an administrator can turn AV1 off.
   - [ ] The comparison measures how readable scrolling text is, and connects over links that are slow from the start.

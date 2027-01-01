@@ -346,7 +346,7 @@ export const ToServer_Which = {
   CHANNEL: 76,
   /**
 * Whether this client can decode AV1 with a color for each pixel, from now on. A desktop may then use
-* that where the connection is slow.
+* that if the client asks for less data.
 *
 */
   DECODES_AV1: 77,
@@ -2106,7 +2106,7 @@ export class ToServer extends $.Struct {
   }
   /**
 * Whether this client can decode AV1 with a color for each pixel, from now on. A desktop may then use
-* that where the connection is slow.
+* that if the client asks for less data.
 *
 */
   get decodesAv1(): boolean {
@@ -2335,7 +2335,7 @@ export class Arrived extends $.Struct {
   static readonly _capnp = {
     displayName: "Arrived",
     id: "9f2e3377b121ba37",
-    size: new $.ObjectSize(16, 0),
+    size: new $.ObjectSize(24, 0),
   };
   /**
 * The number of the last one that was decoded.
@@ -2357,6 +2357,17 @@ export class Arrived extends $.Struct {
   }
   set waited(value: number) {
     $.utils.setUint32(8, value, this);
+  }
+  /**
+* In microseconds, when all of it was there, by a clock of the client that only goes forward. It shows whether
+* pictures come further apart than they were sent. Zero if the client doesn't say.
+*
+*/
+  get there(): bigint {
+    return $.utils.getUint64(16, this);
+  }
+  set there(value: bigint) {
+    $.utils.setUint64(16, value, this);
   }
   toString(): string { return "Arrived_" + super.toString(); }
 }

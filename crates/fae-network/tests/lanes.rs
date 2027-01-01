@@ -9,22 +9,23 @@ use quinn::crypto::rustls::QuicServerConfig;
 use quinn::{Endpoint, ServerConfig, TransportConfig};
 use rustls::pki_types::PrivateKeyDer;
 use std::net::SocketAddr;
+use std::ops::Range;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::io::{AsyncRead, duplex};
 use tokio::net::UdpSocket;
 
 const PICTURES: u64 = 300;
 const TALKS: u64 = 250;
 
-/// Passes packets on, 10 ms later, but not all of them. Returns where.
-async fn bad_network(server: SocketAddr, one_in: u64) -> SocketAddr {
+/// Passes packets on, 10 ms later, but not all of them, and none at all in this time after the first. Returns where.
+async fn bad_network(server: SocketAddr, one_in: u64, silent: Range<Duration>) -> SocketAddr {
     let near = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
     let far = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
     let address = near.local_addr().unwrap();
     tokio::spawn(async move {
         let (mut there, mut back) = ([0; 2000], [0; 2000]);
-        let mut client = None;
+        let (mut client, mut start) = (None, None);
         let mut state = 0x2545_f491_4f6c_dd1d_u64;
         loop {
             let (packet, to, through) = tokio::select! {
@@ -40,7 +41,8 @@ async fn bad_network(server: SocketAddr, one_in: u64) -> SocketAddr {
             state ^= state << 13;
             state ^= state >> 7;
             state ^= state << 17;
-            if state.is_multiple_of(one_in) {
+            let since = start.get_or_insert_with(Instant::now).elapsed();
+            if state.is_multiple_of(one_in) || silent.contains(&since) {
                 continue;
             }
             let through = Arc::clone(through);
@@ -53,8 +55,8 @@ async fn bad_network(server: SocketAddr, one_in: u64) -> SocketAddr {
     address
 }
 
-/// Reads what the client says, until it leaves.
-async fn hear(from: &mut (impl AsyncRead + Unpin)) {
+/// Reads what the client says, until it leaves. Most sounds arrive if the network is steady.
+async fn hear(from: &mut (impl AsyncRead + Unpin), is_steady: bool) {
     let (mut talks, mut texts, mut last) = (0, 0, 0);
     while let Ok(Some(message)) = receive(from).await {
         match message.to_server().unwrap().unwrap() {
@@ -67,12 +69,13 @@ async fn hear(from: &mut (impl AsyncRead + Unpin)) {
             _ => panic!("nobody sent that"),
         }
     }
-    assert!(talks > TALKS * 9 / 10, "{talks}");
+    assert!(!is_steady || talks > TALKS * 9 / 10, "{talks}");
     // The last ones may still be on the way when the client leaves.
-    assert!(texts > TALKS * 9 / 10, "{texts}");
+    assert!(!is_steady || texts > TALKS * 9 / 10, "{texts}");
 }
 
-async fn pass(one_in: u64) {
+/// Returns the longest time that nothing arrived.
+async fn pass(one_in: u64, silent: Range<Duration>) -> Duration {
     let made = rcgen::generate_simple_self_signed(vec!["fae".into()]).unwrap();
     let certificate = made.cert.der().clone();
     let key = PrivateKeyDer::Pkcs8(made.signing_key.serialize_der().into());
@@ -89,11 +92,14 @@ async fn pass(one_in: u64) {
     let mut config = ServerConfig::with_crypto(Arc::new(tls));
     let mut transport = TransportConfig::default();
     // Like the real one. The others hardly send anything with this much loss.
-    transport.congestion_controller_factory(Arc::new(carrying::Factory));
+    transport
+        .congestion_controller_factory(Arc::new(carrying::Factory))
+        .datagram_send_buffer_size(lanes::BUFFER);
     config.transport_config(Arc::new(transport));
     let server = Endpoint::server(config, "127.0.0.1:0".parse().unwrap()).unwrap();
-    let address = bad_network(server.local_addr().unwrap(), one_in).await;
+    let address = bad_network(server.local_addr().unwrap(), one_in, silent.clone()).await;
 
+    let is_steady = silent.is_empty();
     let serving = tokio::spawn(async move {
         let connection = server.accept().await.unwrap().await.unwrap();
         let (mut to, from) = connection.accept_bi().await.unwrap();
@@ -128,7 +134,7 @@ async fn pass(one_in: u64) {
             let _ = connection.closed().await;
             drop(messages);
         };
-        let hearing = hear(&mut from);
+        let hearing = hear(&mut from, is_steady);
         let sending = lanes::send(&connection, Packets::Plain, out, &mut to, mouth);
         let _ = tokio::join!(desktop, sending, hearing);
     });
@@ -156,8 +162,11 @@ async fn pass(one_in: u64) {
         to
     });
     let (mut pictures, mut sounds, mut last, mut late) = (0, 0, 0, 0);
+    let (mut before, mut longest) = (Instant::now(), Duration::ZERO);
     while pictures < PICTURES {
         let message = receive(&mut connected.from).await.unwrap().unwrap();
+        longest = longest.max(before.elapsed());
+        before = Instant::now();
         match message.to_client().unwrap().unwrap() {
             ToClient::Picture(picture) => {
                 pictures += 1;
@@ -166,25 +175,39 @@ async fn pass(one_in: u64) {
             }
             ToClient::Sound { number, .. } => {
                 // The first ones are in the stream, which packets can overtake. It keeps its order.
-                let before = if number > last { &mut last } else { &mut late };
-                assert!(number > *before, "{number} after {before}");
-                *before = number;
+                let previous = if number > last { &mut last } else { &mut late };
+                assert!(number > *previous, "{number} after {previous}");
+                *previous = number;
                 sounds += 1;
             }
             _ => panic!("nobody sent that"),
         }
     }
-    assert!(sounds > PICTURES * 9 / 10, "{sounds}");
+    // Nobody wants to hear old sounds after a silence.
+    assert!(!is_steady || sounds > PICTURES * 9 / 10, "{sounds}");
     let _to = talking.await.unwrap();
     fae_network::close(connected.endpoint.unwrap()).await;
     serving.await.unwrap();
+    longest
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn everything_arrives() {
     let all = async {
-        tokio::join!(pass(u64::MAX), pass(50), pass(10));
+        let never = || Duration::ZERO..Duration::ZERO;
+        tokio::join!(
+            pass(u64::MAX, never()),
+            pass(50, never()),
+            pass(10, never())
+        );
     };
     let late = tokio::time::timeout(Duration::from_secs(30), all).await;
     late.expect("nothing gets stuck");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn it_goes_on_right_after_a_silence() {
+    let silent = Duration::from_millis(500)..Duration::from_millis(3800);
+    let longest = pass(50, silent.clone()).await - (silent.end - silent.start);
+    assert!(longest < Duration::from_millis(600), "{longest:?} longer");
 }

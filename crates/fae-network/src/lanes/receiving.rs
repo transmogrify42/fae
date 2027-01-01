@@ -332,13 +332,14 @@ mod tests {
             }
             while back.front().is_some_and(|(at, _)| *at <= now) {
                 let (_, asked) = back.pop_front().unwrap();
-                packets.extend(sending.answer(&asked, WAY * 2, usize::MAX));
+                packets.extend(sending.answer(&asked, WAY * 2, usize::MAX, now));
             }
             if sending.look_at().is_some_and(|at| at <= now) {
                 packets.extend(sending.look(WAY * 2, now));
             }
             for packet in packets {
                 assert!(packet.len() <= LARGEST_PACKET);
+                sending.goes_out(&packet, now);
                 counted += 1;
                 if loses() {
                     lost += 1;
@@ -450,7 +451,10 @@ mod tests {
         let mut packets = sending.picture(&picture, 460, Duration::ZERO, now);
         packets.extend((0..2).filter_map(|_| sending.look(Duration::ZERO, now)));
         let question = [ASK, 2, 0, 0, 0, 2, 0, 0, 0, 2];
-        packets.extend(sending.answer(&question, Duration::ZERO, usize::MAX));
+        for packet in &packets {
+            sending.goes_out(packet, now);
+        }
+        packets.extend(sending.answer(&question, Duration::ZERO, usize::MAX, now));
         let hex = |packet: Vec<u8>| -> String {
             let bytes = packet.iter().map(|byte| format!("{byte:02x}"));
             bytes.chain(["\n".into()]).collect()
@@ -470,18 +474,44 @@ mod tests {
     fn asking_for_the_same_again_and_again_changes_nothing() {
         let mut sending = Sending::new();
         let now = Instant::now();
-        sending.picture(&message(1, 2_000_000), LARGEST_PACKET, WAY, now);
+        let picture = sending.picture(&message(1, 2_000_000), LARGEST_PACKET, WAY, now);
+        let later = now + WAY;
         let mut asked = vec![ASK, 1, 0, 0, 0];
         for _ in 0..200 {
             asked.extend([1, 0, 0, 0, 255]);
             asked.extend([44, 1, 0, 0, 255]);
         }
         let bytes = |packets: &[Vec<u8>]| packets.iter().map(Vec::len).sum::<usize>();
-        let answer = sending.answer(&asked, WAY, usize::MAX);
-        assert!(bytes(&answer) < 2 * 510 * LARGEST_PACKET);
-        let answer = sending.answer(&asked, WAY, 100_000);
-        assert!((100_000..150_000).contains(&bytes(&answer)));
-        assert!(sending.answer(&asked, WAY, 0).is_empty());
+        let mut answer = |room| {
+            for packet in &picture {
+                sending.goes_out(packet, now);
+            }
+            bytes(&sending.answer(&asked, WAY, room, later))
+        };
+        assert!(answer(usize::MAX) < 2 * 510 * LARGEST_PACKET);
+        assert!((100_000..150_000).contains(&answer(100_000)));
+        assert_eq!(answer(0), 0);
+    }
+
+    #[test]
+    fn what_is_still_on_its_way_isnt_sent_again() {
+        let mut sending = Sending::new();
+        let start = Instant::now();
+        let packets = sending.picture(&message(1, 20_000), LARGEST_PACKET, WAY, start);
+        // All of them are asked for, but the last ones wait, and the others went out one after the other.
+        let asked = [ASK, 1, 0, 0, 0, 1, 0, 0, 0, 255];
+        for (packet, place) in packets.iter().zip(0..10) {
+            sending.goes_out(packet, start + WAY * place / 10);
+        }
+        let mut answer = |after| {
+            let packets = sending.answer(&asked, WAY, usize::MAX, start + after);
+            packets.iter().filter(|packet| packet[0] == PART).count()
+        };
+        assert_eq!(answer(WAY / 2), 0);
+        assert_eq!(answer(WAY * 3 / 2), 6);
+        // Those wait again now.
+        assert_eq!(answer(WAY * 3), 4);
+        assert_eq!(answer(WAY * 9), 0);
     }
 
     #[test]
@@ -501,7 +531,7 @@ mod tests {
                 packet[1..7].copy_from_slice(&[1, 0, 0, 0, 9, 0]);
             }
             receiving.packet(&packet, Instant::now());
-            Sending::new().answer(&packet, WAY, usize::MAX);
+            Sending::new().answer(&packet, WAY, usize::MAX, Instant::now());
         }
         receiving.ask(Instant::now());
     }

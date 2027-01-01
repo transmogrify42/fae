@@ -109,7 +109,7 @@ one() { # PRODUCT WHAT LINK...: in one session
             wait $!
             # What moving text looks like. After that, everyone sharpens it.
             shown=$link; [ "$JOIN" ] && [ $link != good ] && shown=join-$link
-            [ -z "$wheel" ] || v import -window root $T/compare-$kind-$shown-$p-$work-moving.png
+            [ -z "$wheel" ] || for n in 1 2 3 4 5; do v import -window root $T/compare-$kind-$shown-$p-$work-moving-$n.png; sleep .3; done
             # The loop, and what it runs just now.
             [ -z "$wheel" ] || { pkill -u $(id -u) -f '^(bash wheel.sh|xdotool )'; wait $wheel; } 2>/dev/null
             data=$(echo "$sent $(bytes) $since $(date +%s.%N)" | awk '{ printf "%.2f Mbit/s", ($2 - $1) * 8 / 1e6 / ($4 - $3) }')
