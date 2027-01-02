@@ -2708,7 +2708,7 @@ Results so far:
     - [x] `fae start` chose Openbox although GNOME was there too. What the person has chosen always comes first now, and then whole
       desktops before window managers.
   - [ ] 120 frames per second and more without a GPU.
-- [ ] A comparison with Selkies, KasmVNC and TigerVNC in the documentation: frames, dropped frames, delay, data, and the CPU, GPU
+- [ ] (With a GPU: done, in `docs/site/src/content/docs/performance.mdx`, mostly one session each.) A comparison with Selkies, KasmVNC and TigerVNC in the documentation: frames, dropped frames, delay, data, and the CPU, GPU
   and memory of both computers. One test is on a fast local network, where KasmVNC uses QOI, with 60 and with 120 frames per second.
 - [ ] 4K at 60 frames a second, for the same products, with a GPU.
 - [ ] Poor networks, for Fae and every product it is compared with. The picture has to adapt without

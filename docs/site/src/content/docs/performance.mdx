@@ -1,132 +1,249 @@
 ---
 title: Performance
-description: Fae next to Selkies, KasmVNC, TigerVNC and Sunshine, on the same computer with the same programs.
+description: Fae next to Selkies, KasmVNC and TigerVNC, on the same computer with the same programs.
 ---
 
 import Bars from "../../components/Bars.astro";
 
-This page compares how smoothly Fae, Selkies, KasmVNC, TigerVNC and Sunshine show a virtual desktop, and how much of the computers on both ends they need for it.
-Each of them ran the same Ubuntu desktop with the same programs, at 1920 × 1080 and without a graphics card. Results with a graphics card will follow.
+| | Fae app | Fae in Chrome | Selkies | KasmVNC | TigerVNC |
+| --- | --- | --- | --- | --- | --- |
+| Typing delay | **11 ms** | 14 ms | 32 ms | 46 ms | 20 ms |
+| Film smoothness | **60 fps** | **60 fps** | **60 fps** | 42 fps | 39 fps |
+| Film picture quality | 44 dB | 44 dB | 39 dB | 38 dB | **46 dB** |
+| Data a film uses | **10 Mbit/s** | **10 Mbit/s** | 13 Mbit/s | 19 Mbit/s | 158 Mbit/s |
+| Scrolling a web page | **60 fps** | 58 fps | **60 fps** | 57 fps | 54 fps |
+| 4K film smoothness | 46 fps | 45 fps | **60 fps** | 3 fps | 2 fps |
 
-Fae appears twice, because its own app and the browser show the virtual desktop in different ways. Selkies and KasmVNC were used in Chrome, TigerVNC with its own
-viewer, and Sunshine with Moonlight.
+All of them ran the same Ubuntu desktop with the same programs on an NVIDIA GeForce RTX 3060, at 1920 × 1080 unless a table says 4K. Fae appears twice, because its own app
+and the browser show the virtual desktop in different ways. Selkies and KasmVNC were used in Chrome, and TigerVNC with its own viewer. Results without a graphics card will
+follow.
 
-## Playing a video
+## Typing
 
-A video that fills the screen changes the picture 60 times a second. Every frame that doesn't arrive in time is seen as a stutter.
-
-<Bars
-  title="Frames seen per second"
-  more
-  rows={[
-    { name: "Fae app", values: [60.3] },
-    { name: "Fae in Chrome", values: [60.2] },
-    { name: "Selkies", values: [60.3] },
-    { name: "KasmVNC", values: [54.4] },
-    { name: "TigerVNC", values: [54.6] },
-    { name: "Sunshine, Moonlight", values: [41.3] },
-  ]}
-/>
+Input latency decides whether a remote desktop feels local, and typing is where people notice it first. This test measures the time from a key press until the change appears
+on the client's screen, over 60 key presses in each of 8 sessions. Client and server run on the same machine, so the results show the latency each product adds, without the
+network. Nine out of ten key presses were at least this fast.
 
 <Bars
-  title="Processor use"
-  unit="%"
-  parts={["Remote computer", "Local computer"]}
+  title="Key press to screen"
+  unit=" ms"
   rows={[
-    { name: "Fae app", values: [69, 25] },
-    { name: "Fae in Chrome", values: [72, 52] },
-    { name: "Selkies", values: [82, 43] },
-    { name: "KasmVNC", values: [143, 78] },
-    { name: "TigerVNC", values: [83, 53] },
-    { name: "Sunshine, Moonlight", values: [153, 125] },
-  ]}
-/>
-
-Fae and Selkies show every frame of the video. The Fae app needs the least of both processors. In Chrome, Fae takes about as much as Selkies.
-
-## Scrolling a document
-
-Scrolling moves most of the screen at once, and text has to stay readable while it moves. Here, a long LibreOffice document scrolled without a break. LibreOffice itself
-doesn't draw 60 frames per second on this computer, so nobody can reach that.
-
-<Bars
-  title="Frames seen per second"
-  more
-  rows={[
-    { name: "Fae app", values: [37.3] },
-    { name: "Fae in Chrome", values: [36.7] },
+    { name: "Fae app", values: [10.8] },
+    { name: "Fae in Chrome", values: [14.1] },
     { name: "Selkies", values: [31.7] },
-    { name: "KasmVNC", values: [21.3] },
-    { name: "TigerVNC", values: [33.5] },
-    { name: "Sunshine, Moonlight", values: [18.3] },
+    { name: "KasmVNC", values: [46.4] },
+    { name: "TigerVNC", values: [20.1] },
+  ]}
+/>
+
+## Watching a film
+
+A film in full screen changes every pixel 60 times a second, which makes it the heaviest everyday load for the encoder, the connection and the client. The test counts the
+frames that reach the client's screen, and compares them with the original film. The quality is the peak signal-to-noise ratio of all colors, where more decibels mean fewer
+differences.
+
+<Bars
+  title="Frames per second"
+  more
+  rows={[
+    { name: "Fae app", values: [60.2] },
+    { name: "Fae in Chrome", values: [60.2] },
+    { name: "Selkies", values: [60.2] },
+    { name: "KasmVNC", values: [42.2] },
+    { name: "TigerVNC", values: [38.9] },
+  ]}
+/>
+
+<Bars
+  title="Picture quality"
+  unit=" dB"
+  more
+  rows={[
+    { name: "Fae app", values: [44.3] },
+    { name: "Fae in Chrome", values: [44.1] },
+    { name: "Selkies", values: [39.1] },
+    { name: "KasmVNC", values: [37.7] },
+    { name: "TigerVNC", values: [46.0] },
   ]}
 />
 
 <Bars
   title="Processor use"
   unit="%"
-  parts={["Remote computer", "Local computer"]}
+  parts={["Server", "Client"]}
   rows={[
-    { name: "Fae app", values: [58, 20] },
-    { name: "Fae in Chrome", values: [58, 37] },
-    { name: "Selkies", values: [99, 26] },
-    { name: "KasmVNC", values: [107, 57] },
-    { name: "TigerVNC", values: [71, 22] },
-    { name: "Sunshine, Moonlight", values: [159, 119] },
+    { name: "Fae app", values: [41, 39] },
+    { name: "Fae in Chrome", values: [43, 72] },
+    { name: "Selkies", values: [25, 53.5] },
+    { name: "KasmVNC", values: [42, 129] },
+    { name: "TigerVNC", values: [93, 80] },
   ]}
 />
 
-Fae is the smoothest here, followed by TigerVNC.
+Selkies needs the least of the server's processor, and the Fae app the least of the client's. TigerVNC has the best picture, but sends 158 Mbit/s for it.
 
-## Memory
+## Scrolling a web page
 
-The memory for a virtual desktop is needed once for each person on a server, so it decides how many people fit on it. These numbers are from the video, and leave out
-what the desktop and its programs need.
+Scrolling moves most of the screen at once, and people follow the text with their eyes, so missing frames are easy to see. Here, a long page of text scrolls in Chrome without
+a break.
 
 <Bars
-  title="Memory on the remote computer"
-  unit=" MB"
+  title="Frames per second"
+  more
   rows={[
-    { name: "Fae app", values: [182] },
-    { name: "Fae in Chrome", values: [181] },
-    { name: "Selkies", values: [296] },
-    { name: "KasmVNC", values: [121] },
-    { name: "TigerVNC", values: [95] },
-    { name: "Sunshine, Moonlight", values: [316] },
+    { name: "Fae app", values: [59.6] },
+    { name: "Fae in Chrome", values: [58.0] },
+    { name: "Selkies", values: [60.0] },
+    { name: "KasmVNC", values: [57.0] },
+    { name: "TigerVNC", values: [54.0] },
   ]}
 />
 
-<Bars
-  title="Memory on the local computer"
-  unit=" MB"
-  rows={[
-    { name: "Fae app", values: [254] },
-    { name: "Fae in Chrome", values: [521] },
-    { name: "Selkies", values: [586] },
-    { name: "KasmVNC", values: [760] },
-    { name: "TigerVNC", values: [23] },
-    { name: "Sunshine, Moonlight", values: [237] },
-  ]}
-/>
+## 4K and 120 frames per second
 
-TigerVNC needs the least memory on both computers, and KasmVNC less than Fae on the remote one. In Chrome, about 420 MB belong to the browser itself, even with an empty page.
+A 4K screen has four times as many pixels as the one above, and 120 frames per second leave half the time for each of them. Both show how much room a product has left.
+
+| | Fae app | Fae in Chrome | Selkies | KasmVNC | TigerVNC |
+| --- | --- | --- | --- | --- | --- |
+| 4K typing delay | **28 ms** | 34 ms | 53 ms | 85 ms | 54 ms |
+| 4K film smoothness | 46 fps | 45 fps | **60 fps** | 3 fps | 2 fps |
+| 4K scrolling | **58 fps** | 47 fps | 51 fps | 20 fps | 17 fps |
+| 120 fps film smoothness | **123 fps** | 121 fps | 119 fps | 60 fps | 53 fps |
+| 120 fps film picture quality | 40 dB | 42 dB | **46 dB** | 37 dB | **46 dB** |
+
+Selkies is ahead with a 4K film, and its picture is better at 120 frames per second, where it sends 71 Mbit/s and Fae 10.
+
+## Slow connections
+
+Hotels, trains and phones often have only a few Mbit/s, so a product has to send less without getting in the way of the work. These connections have a round trip of 40 ms. It
+is subtracted from the typing delay, because it is the same for everyone.
+
+**Typing delay**
+
+| Connection | Fae app | Fae in Chrome | Selkies | KasmVNC | TigerVNC |
+| --- | --- | --- | --- | --- | --- |
+| 500 kbit/s | 39 ms | 49 ms | 63 ms | 50 ms | **32 ms** |
+| 1 Mbit/s | 32 ms | 35 ms | 43 ms | 40 ms | **26 ms** |
+| 2 Mbit/s | **18 ms** | 25 ms | 33 ms | 40 ms | 22 ms |
+| 5 Mbit/s | **13 ms** | 18 ms | 21 ms | 42 ms | 18 ms |
+| 10 Mbit/s | **11 ms** | 15 ms | 18 ms | 42 ms | 17 ms |
+| 100 Mbit/s | **10 ms** | 14 ms | 18 ms | 32 ms | 17 ms |
+
+**Film smoothness**
+
+| Connection | Fae app | Fae in Chrome | Selkies | KasmVNC | TigerVNC |
+| --- | --- | --- | --- | --- | --- |
+| 500 kbit/s | 29 fps | 15 fps | **37 fps** | 0 fps | 0 fps |
+| 1 Mbit/s | 47 fps | 31 fps | **54 fps** | 2 fps | 0 fps |
+| 2 Mbit/s | 52 fps | **56 fps** | 51 fps | 5 fps | 0 fps |
+| 5 Mbit/s | 56 fps | 55 fps | **60 fps** | 8 fps | 1 fps |
+| 10 Mbit/s | **58 fps** | 56 fps | 56 fps | 13 fps | 3 fps |
+| 100 Mbit/s | 58 fps | 56 fps | **60 fps** | 39 fps | 29 fps |
+
+**Film picture quality**
+
+| Connection | Fae app | Fae in Chrome | Selkies |
+| --- | --- | --- | --- |
+| 500 kbit/s | 30 dB | **34 dB** | 28 dB |
+| 1 Mbit/s | **33 dB** | **33 dB** | 31 dB |
+| 2 Mbit/s | **36 dB** | **36 dB** | 35 dB |
+| 5 Mbit/s | **40 dB** | **40 dB** | 35 dB |
+| 10 Mbit/s | 42 dB | **43 dB** | 31 dB |
+| 100 Mbit/s | **43 dB** | **43 dB** | 40 dB |
+
+KasmVNC and TigerVNC are left out here, because they show too few frames on most of these connections for a fair comparison.
+
+**Scrolling a web page**
+
+| Connection | Fae app | Fae in Chrome | Selkies | KasmVNC | TigerVNC |
+| --- | --- | --- | --- | --- | --- |
+| 500 kbit/s | 1 fps | 1 fps | **4 fps** | 0 fps | 1 fps |
+| 1 Mbit/s | 8 fps | 5 fps | **12 fps** | 1 fps | 1 fps |
+| 2 Mbit/s | 18 fps | 19 fps | **37 fps** | 2 fps | 1 fps |
+| 5 Mbit/s | 32 fps | 34 fps | **60 fps** | 6 fps | 2 fps |
+| 10 Mbit/s | **60 fps** | 59 fps | **60 fps** | 14 fps | 4 fps |
+| 100 Mbit/s | **60 fps** | 56 fps | **60 fps** | 52 fps | 17 fps |
+
+Fae has the better picture in films and the shorter typing delay than Selkies, and Selkies scrolls more smoothly below 10 Mbit/s.
+
+## Long distances
+
+To another continent and back, data takes 150 ms or more, and products that wait for answers before they send more slow down. These connections carry 20 Mbit/s. The round trip
+is subtracted from the typing delay.
+
+**Typing delay**
+
+| Round trip | Fae app | Fae in Chrome | Selkies | KasmVNC | TigerVNC |
+| --- | --- | --- | --- | --- | --- |
+| 40 ms | **11 ms** | 15 ms | 32 ms | 37 ms | 17 ms |
+| 80 ms | **11 ms** | 15 ms | 24 ms | 32 ms | 17 ms |
+| 150 ms | **11 ms** | 14 ms | 118 ms | 33 ms | 17 ms |
+| 250 ms | **11 ms** | 15 ms | 393 ms | 32 ms | 17 ms |
+| 400 ms | **11 ms** | 15 ms | 198 ms | 32 ms | 17 ms |
+
+**Film smoothness**
+
+| Round trip | Fae app | Fae in Chrome | Selkies | KasmVNC | TigerVNC |
+| --- | --- | --- | --- | --- | --- |
+| 40 ms | 59 fps | 56 fps | **60 fps** | 22 fps | 6 fps |
+| 80 ms | 58 fps | 56 fps | **60 fps** | 22 fps | 6 fps |
+| 150 ms | **59 fps** | 56 fps | 57 fps | 22 fps | 6 fps |
+| 250 ms | **60 fps** | 56 fps | 35 fps | 22 fps | 4 fps |
+| 400 ms | **59 fps** | 56 fps | 3 fps | 22 fps | 5 fps |
+
+Distance doesn't slow Fae down.
+
+## Unstable connections
+
+On Wi-Fi and mobile networks, some data gets lost and some arrives late. These connections carry 20 Mbit/s with a round trip of 40 ms, and 150 ms when everything happens at once.
+It is subtracted from the typing delay.
+
+**Typing delay**
+
+| Connection | Fae app | Fae in Chrome | Selkies | KasmVNC | TigerVNC |
+| --- | --- | --- | --- | --- | --- |
+| 1% lost | **11 ms** | 15 ms | 27 ms | 38 ms | 17 ms |
+| 5% lost | 109 ms | **14 ms** | 70 ms | 278 ms | 17 ms |
+| Up to 30 ms early or late | 38 ms | **34 ms** | 40 ms | 58 ms | 39 ms |
+| 1% lost, 30 ms early or late | **38 ms** | 43 ms | 162 ms | 53 ms | 39 ms |
+
+**Film smoothness**
+
+| Connection | Fae app | Fae in Chrome | Selkies | KasmVNC | TigerVNC |
+| --- | --- | --- | --- | --- | --- |
+| 1% lost | **58 fps** | 55 fps | 56 fps | 10 fps | 1 fps |
+| 5% lost | **59 fps** | 54 fps | 39 fps | 5 fps | 1 fps |
+| Up to 30 ms early or late | **57 fps** | 55 fps | 53 fps | 22 fps | 5 fps |
+| 1% lost, 30 ms early or late | **52 fps** | 47 fps | 39 fps | 7 fps | 0 fps |
+
+Connections also change while people work. In the first of these tests, a connection of 20 Mbit/s goes wrong every few seconds for a minute, and for one second nothing gets
+through. In the second, the bandwidth falls in steps from 50 Mbit/s to 500 kbit/s and recovers, within 70 seconds.
+
+**Time the picture stood still**
+
+| | Fae app | Fae in Chrome | Selkies | KasmVNC | TigerVNC |
+| --- | --- | --- | --- | --- | --- |
+| Film, interruptions | **4.1 s** | 4.5 s | **4.1 s** | 27.5 s | 50.1 s |
+| Film, falling bandwidth | 5.8 s | **2.2 s** | 2.7 s | 37.1 s | 50.7 s |
+| Scrolling, interruptions | 6.5 s | 7.3 s | **5.0 s** | 16.5 s | 48.2 s |
+| Scrolling, falling bandwidth | 8.5 s | 11.2 s | **4.9 s** | 29.5 s | 50.2 s |
 
 ## How it was measured
 
-All programs ran on one computer with four cores of an Intel Xeon at 2.3 GHz. The remote computer was a container on it with Ubuntu 24.04 and GNOME 46. 100% is one core in
-full use. The video was started five times and the document measured three times for each program. From one time to the next, results can differ by a tenth or more.
+Client and server were the same computer, with an AMD Ryzen 9 3900X and an NVIDIA GeForce RTX 3060. Each product ran in a fresh container with Ubuntu 24.04 and GNOME 46, and the
+slow and unstable connections were simulated there, in the direction to the client. For processor use, 100% is one core in full use.
 
-The picture quality was about the same for all of them, so none is faster only because its picture is worse. Selkies and Sunshine were set to a higher quality than normal
-for this. KasmVNC, TigerVNC and Fae kept their normal settings.
+Typing, the film and scrolling at 1080p without a slow connection were measured in 8 sessions for each product, and the tables show the median. Everything else was measured in
+one session, so small differences there can be chance. The film in 4K was drawn by the graphics card, and the others by the processor.
+
+Fae and TigerVNC kept their normal settings. KasmVNC was set to send video encoded by the graphics card instead of single images, in a higher quality than normal. Selkies was
+set to a fixed, higher quality than normal where the connection isn't limited, and adapted by itself everywhere else. Fae limits video to about 10 Mbit/s by itself, and to
+about 15 in 4K.
 
 | Program | Version |
 | --- | --- |
-| Fae | Development version of December 2026 |
+| Fae | Development version of January 1, 2027 |
 | Selkies | 2.3.1 |
 | KasmVNC | 1.5.0 |
 | TigerVNC | 1.13.1 |
-| Sunshine | 2026.914 |
-| Moonlight | 6.2.0 |
-
-Sunshine and Moonlight are made for computers with a graphics card, and lose the most without one. The delay between pressing a key and seeing the letter is missing here,
-because it couldn't be measured with all of them.
+| Chrome | 159 |
