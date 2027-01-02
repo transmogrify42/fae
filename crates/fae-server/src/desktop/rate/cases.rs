@@ -46,6 +46,14 @@ type Screen = Over<Option<(f64, f64)>>;
 
 /// Measured with the film of the comparison: 60 of the smallest pictures are 0.45 Mbit/s, and the best are 29.
 const FILM: Screen = |_| Some((940.0, 60_000.0));
+/// At first, hardly anything moves.
+const QUIET_FILM: Screen = |time| {
+    Some(if time < 15.0 {
+        (900.0, 1_300.0)
+    } else {
+        (940.0, 60_000.0)
+    })
+};
 /// Letters and a clock.
 const TYPING: Screen = |time| ((time * 60.0) as u32 % 6 == 0).then_some((150.0, 600.0));
 
@@ -261,6 +269,36 @@ fn cases() -> Vec<(&'static str, Case, Checks)> {
                 })
             },
             &[(3.0, 20.0, &[Move(9.0), Age(40.0)])],
+        ),
+        (
+            "a somewhat longer way isn't a queue, even if little is sent",
+            Case {
+                screen: QUIET_FILM,
+                ..far(Link {
+                    carries: |_| 100_000.0,
+                    round_trip: |time| if time < 5.0 { 0.001 } else { 0.05 },
+                    ..FAR
+                })
+            },
+            &[
+                (5.5, 15.0, &[Move(57.0), Pause(100.0)]),
+                (16.0, 30.0, &[Move(59.0), Use(8_000.0)]),
+            ],
+        ),
+        (
+            "neither is a longer one",
+            Case {
+                screen: QUIET_FILM,
+                ..far(Link {
+                    carries: |_| 100_000.0,
+                    round_trip: |time| if time < 5.0 { 0.001 } else { 0.08 },
+                    ..FAR
+                })
+            },
+            &[
+                (5.5, 15.0, &[Move(57.0), Pause(100.0)]),
+                (16.0, 30.0, &[Move(59.0), Use(8_000.0)]),
+            ],
         ),
         (
             "01 it suddenly carries far less",

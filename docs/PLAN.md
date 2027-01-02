@@ -2842,6 +2842,10 @@ Results so far:
     a small part of it moved, its original pixels were sent, up to 176 kB at once, and the next pictures had to wait for that. Now they have
     to fit into what the next picture may take. At 1080p without any delay: 60.2 pictures per second with at most 25 ms between two, after 57.2
     to 59.6 and 61 to 151 ms. Keys: 10.3 ms for nine out of ten.
+  - [x] When the way got up to 50 ms longer while hardly anything moved, that seemed to be a queue on a connection that carries only 0.4 Mbit/s,
+    and stayed so for minutes. Now a picture that is late shows a longer way if the next ones take as long as it. Without a GPU, a film in the
+    app has 58 frames per second at 100 Mbit/s instead of 27, 59 with 250 ms instead of 23, and 53 instead of 13 with loss, 150 ms and uneven
+    delay at once (single runs). Still open: in Chrome it falls to 25 at 10 Mbit/s, and at 20 Mbit/s the app uses 5.4 Mbit/s and not 10.
   - [x] "Video bitrate" and "Highest video bitrate" are settings in the app and on the page, and `highest-bitrate` in `/etc/fae/video.toml` is
     the most for everyone. Someone who wants less than the others gets a video of their own, as with the speed limit. With 5 Mbit/s chosen in
     the app, a film took 3.9 to 4.0. Not tried in a real session: the setting on the page, and the administrator's limit. People don't see in the

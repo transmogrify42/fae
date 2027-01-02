@@ -116,10 +116,11 @@ const SPARSE: f64 = 0.1;
 const A_FEW: usize = 3;
 /// Such a picture gets this part of the usual.
 const SMALL: f64 = 0.1;
-/// If a picture took so much longer than the one before, and the next ones about as long as that one, in seconds, the
-/// way itself got longer. In a queue, each waits longer than the one before, or a shorter time once it empties.
-const FAR_LONGER: f64 = 0.05;
+/// If a picture is late, and the next ones took about as long as that one, in seconds, the way itself got longer. In a
+/// queue, each waits longer than the one before, or a shorter time once it empties.
 const AS_LONG: f64 = 0.005;
+/// One alone shows that only if it took so much longer.
+const FAR_LONGER: f64 = 0.05;
 /// At first, nobody knows anything about the connection. So many can be on their way then, and one more for each
 /// that has arrived.
 const BLIND: usize = 5;
@@ -558,7 +559,7 @@ impl Rate {
     /// Notices when the way itself is far longer than before.
     fn look_for_longer_way(&mut self, sent: &Sent, way: f64, own: f64, time: f64) {
         self.jump = match self.jump {
-            _ if way - self.last_way > FAR_LONGER => Some((way, 0)),
+            _ if way - self.last_way > LATE => Some((way, 0)),
             Some((first, count)) if (way - first).abs() < AS_LONG => Some((first, count + 1)),
             _ => None,
         };
