@@ -2868,13 +2868,13 @@ Results so far:
     which then takes twice as much. That looked like a reason to leave out even more. Now the time since the last picture counts. Fae also
     forgot what a slow connection carries: it took its own queue for a longer way, and calculated the way with the speed from before the
     connection got slow. If a queue doesn't get shorter after a cut, much less is sent for a moment, which shows whose it is. With a GPU,
-    a page in Chrome, in frames per second (single runs, but two or three of Fae at 1 Mbit/s):
+    a page in Chrome, in frames per second (one to three runs of each):
 
     | | Before | Now | Selkies |
     |---|---|---|---|
     | 1 Mbit/s | 8 to 9 | 7 to 11 | 10 |
-    | 2 Mbit/s | 18 | 26 | 34 |
-    | 5 Mbit/s | 33 | 45 | 60 |
+    | 2 Mbit/s | 18 | 21 to 26 | 34 |
+    | 5 Mbit/s | 33 | 45 to 47 | 60 |
 
     The good connection, 250 ms, lost packets and uneven ones are as before, and so is a film at 1 to 5 Mbit/s.
     - [ ] At 2 Mbit/s, each picture of a scrolled page takes about 7.5 kB even at the worst quality, and with Selkies about 6.5 kB.
