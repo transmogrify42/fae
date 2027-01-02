@@ -131,6 +131,8 @@ const SHORTER: f64 = 0.1;
 const FAR_LESS: f64 = 0.6;
 /// Of what arrives while something waits, so that the queue gets shorter.
 const LESS: f64 = 0.85;
+/// The same if that hasn't helped. After this, it is clear whether the queue is its own or the way got longer.
+const MUCH_LESS: f64 = 0.5;
 /// How often it gets more, in seconds, and how much more: as long as nothing shows a limit, and close to it.
 const STEP: f64 = 0.25;
 const MORE: f64 = 1.3;
@@ -208,6 +210,8 @@ struct Cut {
     /// When the first picture after it was sent, how long that was on its way, and the bytes since then.
     first: Option<(f64, f64)>,
     bytes: f64,
+    /// It got much less, to find out.
+    is_deep: bool,
 }
 
 impl Cut {
@@ -572,7 +576,7 @@ impl Rate {
         let later = way - own - self.way.get(self.fastest);
         if is_longer || sent.alone && is_known && later > FAR_LONGER {
             self.way = Least::default();
-            self.way.add(way - own, 0.0, time);
+            self.way.add(way, sent.bytes, time);
             self.jump = None;
         }
     }
@@ -650,12 +654,16 @@ impl Rate {
             carries.filter(|carries| is_late && *carries < limit * FAR_LESS)
         {
             self.get_less(carries, late, time);
-        } else if is_in_vain || is_over && self.is_others() {
+        } else if is_in_vain {
             (self.way, self.fastest) = (Least::default(), self.limit);
             for picture in self.lately.iter().rev().take(SEVERAL) {
                 self.way.add(picture.way, picture.bytes, time);
             }
             (self.cut, self.limit, self.target) = (None, None, before);
+        } else if is_over && is_late && !cut.is_deep {
+            (cut.is_deep, cut.since, cut.until) = (true, time, time + 1.0);
+            (cut.first, cut.bytes) = (None, 0.0);
+            self.target = (limit * MUCH_LESS).clamp(LOWEST, self.ideal);
         } else if is_over {
             self.cut = None;
         }
@@ -672,6 +680,7 @@ impl Rate {
         // What it carried before says nothing any more.
         self.proven = 0.0;
         self.speeds.clear();
+        self.fastest = self.fastest.map(|fastest| fastest.min(carries));
         self.tries = time + self.patience;
         // The queue has to get empty first.
         let until = time + self.held_up + 0.5 + late.clamp(0.0, 1.0) / (1.0 - LESS);
@@ -682,6 +691,7 @@ impl Rate {
             first: None,
             bytes: 0.0,
             since: time,
+            is_deep: false,
         });
         self.target = (carries * LESS).clamp(LOWEST, self.ideal);
     }
@@ -710,19 +720,6 @@ impl Rate {
         };
         self.target = target.clamp(LOWEST, self.ideal);
     }
-
-    /// Whether what waits isn't this video: less is sent than what arrives, and still just as much waits. Then
-    /// the way is longer now, or others fill it.
-    fn is_others(&self) -> bool {
-        let (Some(first), Some(last)) = (self.lately.front(), self.lately.back()) else {
-            return false;
-        };
-        let after_first = self.lately.iter().skip(1);
-        let bytes: f64 = after_first.map(|picture| picture.bytes).sum();
-        let sent = bytes / 125.0 / (last.sent - first.sent).max(0.001);
-        let is_less = self.limit.is_some_and(|limit| sent < limit * 0.9);
-        is_less && last.way > first.way - LATE / 2.0
-    }
 }
 
 /// Pictures coarser than this, from 0 to 51, get fewer instead, and both lose the same share.
@@ -740,12 +737,14 @@ const BUSY: f64 = 0.1;
 /// Divides what a connection carries between more pictures and better ones.
 pub struct Share {
     start: Instant,
-    /// What a picture takes at the worst quality, in bytes.
+    /// What one of the usual pictures takes at the worst quality, in bytes.
     least: f64,
     /// What may still be sent, in bytes.
     saved: f64,
     updated: f64,
     last: f64,
+    /// When the last picture was sent.
+    shown: f64,
     /// When the next picture of a video may be sent.
     next: f64,
 }
@@ -761,6 +760,7 @@ impl Share {
             saved: f64::MAX,
             updated: 0.0,
             last: f64::MIN,
+            shown: 0.0,
             next: 0.0,
         }
     }
@@ -825,10 +825,17 @@ impl Share {
     pub fn sent(&mut self, bytes: usize, quantizer: Option<u8>, for_video: u32, now: Instant) {
         let (time, bytes) = (now.duration_since(self.start).as_secs_f64(), bytes as f64);
         let quantizer = quantizer.map_or(COARSE, f64::from);
-        let least = bytes / 2_f64.powf((COARSEST - quantizer) / 6.0);
+        // Without those in between, more has moved since the last one, and it takes more. That mustn't look like a
+        // reason to leave out even more.
+        let pictures = if time - self.last > STILL {
+            1.0
+        } else {
+            ((time - self.shown) * USUAL).max(1.0)
+        };
+        let least = bytes / pictures / 2_f64.powf((COARSEST - quantizer) / 6.0);
         self.least += (least - self.least) * 0.2;
         self.saved -= bytes;
-        self.last = time;
+        (self.last, self.shown) = (time, time);
         let share = f64::from(for_video) * 125.0 / USUAL;
         let pictures = self.pictures_per_second(share);
         // Some screens show more than the usual ones.
@@ -1061,5 +1068,30 @@ mod tests {
             assert!((sent / 10 - expected).abs() <= 2, "{decoding:?}: {sent}");
             assert!(longest < decoding + FAR_BEHIND, "{decoding:?}: {longest:?}");
         }
+    }
+
+    #[test]
+    fn leaving_out_pictures_is_no_reason_to_leave_out_more() {
+        let start = Instant::now();
+        let mut share = Share::new(start);
+        let (mut without, mut shown) = (0.0, 0);
+        for frame in 0..600_u32 {
+            let now = start + Duration::from_secs_f64(f64::from(frame) / 60.0);
+            // The connection was slower at first.
+            let rate = if frame < 300 { 1_000 } else { 5_000 };
+            without += 1.0;
+            let Some(largest) = share.next(rate, rate, rate, now) else {
+                continue;
+            };
+            // Text that scrolls: the more has moved since the last picture, the more this one takes.
+            let least = 5_000.0 * without;
+            let finer = (6.0 * (largest as f64 / least).log2()).clamp(0.0, 51.0);
+            let bytes = least * 2_f64.powf(finer / 6.0);
+            share.sent(bytes as usize, Some((51.0 - finer) as u8), rate, now);
+            without = 0.0;
+            shown += u32::from(frame >= 480);
+        }
+        // It was half as many when this was still a reason.
+        assert!(shown > 85, "{shown} of 120");
     }
 }
