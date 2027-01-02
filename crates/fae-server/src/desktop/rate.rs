@@ -256,7 +256,7 @@ pub struct Rate {
     last_way: f64,
     /// The way of the last picture that took longer than the one before.
     peak: f64,
-    /// The way of the first picture that took far longer than the one before, and how many took as long since then.
+    /// The way of the first picture that was late after one that wasn't, and how many took as long since then.
     jump: Option<(f64, usize)>,
     /// When the last one was sent.
     last_sent: f64,
@@ -559,8 +559,10 @@ impl Rate {
     /// Notices when the way itself is far longer than before.
     fn look_for_longer_way(&mut self, sent: &Sent, way: f64, own: f64, time: f64) {
         self.jump = match self.jump {
-            _ if way - self.last_way > LATE => Some((way, 0)),
-            Some((first, count)) if (way - first).abs() < AS_LONG => Some((first, count + 1)),
+            _ if way - self.last_way > LATE && self.jump.is_none() => Some((way, 0)),
+            Some((least, count)) if (way - least).abs() < AS_LONG => Some((least, count + 1)),
+            // A large one takes longer by itself, and that says nothing about the others.
+            Some(jump) if way > jump.0 && sent.bytes > LARGE => Some(jump),
             _ => None,
         };
         let is_longer = self.jump.is_some_and(|(_, count)| count + 1 == SEVERAL);
@@ -653,10 +655,7 @@ impl Rate {
             for picture in self.lately.iter().rev().take(SEVERAL) {
                 self.way.add(picture.way, picture.bytes, time);
             }
-            self.cut = None;
-            if !is_in_vain {
-                (self.limit, self.target) = (None, before);
-            }
+            (self.cut, self.limit, self.target) = (None, None, before);
         } else if is_over {
             self.cut = None;
         }
@@ -670,7 +669,9 @@ impl Rate {
             PATIENCE
         };
         self.limit = Some(carries);
+        // What it carried before says nothing any more.
         self.proven = 0.0;
+        self.speeds.clear();
         self.tries = time + self.patience;
         // The queue has to get empty first.
         let until = time + self.held_up + 0.5 + late.clamp(0.0, 1.0) / (1.0 - LESS);
@@ -929,6 +930,21 @@ mod cases;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_a_faster_connection_has_shown_doesnt_count_once_it_got_slow() {
+        let start = Instant::now();
+        let at = |seconds: f64| start + Duration::from_secs_f64(seconds);
+        let mut rate = Rate::new(start);
+        for i in 0..20 {
+            rate.show(60_000, 2, at(f64::from(i) / 10.0));
+        }
+        assert!(rate.carries_at_least() > FAST);
+        rate.get_less(1_000.0, 0.1, 2.0);
+        // Later it tries more than that.
+        rate.limit = None;
+        assert!(rate.carries_at_least() < FAST / 2);
+    }
 
     #[test]
     fn typing_on_a_fast_connection_doesnt_make_it_look_slow() {

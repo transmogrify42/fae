@@ -301,6 +301,24 @@ fn cases() -> Vec<(&'static str, Case, Checks)> {
             ],
         ),
         (
+            "nor if a large picture comes right after that",
+            Case {
+                screen: |time| match time {
+                    5.03..5.045 => Some((20_000.0, 42_000.0)),
+                    _ => QUIET_FILM(time),
+                },
+                ..far(Link {
+                    carries: |_| 10_000.0,
+                    round_trip: |time| if time < 5.0 { 0.001 } else { 0.08 },
+                    ..FAR
+                })
+            },
+            &[
+                (5.5, 15.0, &[Move(57.0), Pause(100.0)]),
+                (18.0, 30.0, &[Move(57.0), Use(6_500.0)]),
+            ],
+        ),
+        (
             "01 it suddenly carries far less",
             far(Link {
                 carries: |time| if time < 10.0 { 20_000.0 } else { 2_000.0 },

@@ -2843,9 +2843,21 @@ Results so far:
     to fit into what the next picture may take. At 1080p without any delay: 60.2 pictures per second with at most 25 ms between two, after 57.2
     to 59.6 and 61 to 151 ms. Keys: 10.3 ms for nine out of ten.
   - [x] When the way got up to 50 ms longer while hardly anything moved, that seemed to be a queue on a connection that carries only 0.4 Mbit/s,
-    and stayed so for minutes. Now a picture that is late shows a longer way if the next ones take as long as it. Without a GPU, a film in the
-    app has 58 frames per second at 100 Mbit/s instead of 27, 59 with 250 ms instead of 23, and 53 instead of 13 with loss, 150 ms and uneven
-    delay at once (single runs). Still open: in Chrome it falls to 25 at 10 Mbit/s, and at 20 Mbit/s the app uses 5.4 Mbit/s and not 10.
+    and each correction took what was sent for what fits. Now a picture that is late shows a longer way if the next ones take as long as it,
+    also with a large one in between, and getting less is taken back if the way was only longer. Once a connection got slow, what it carried
+    before doesn't count any more: 223 kB were sent at once at 1 Mbit/s. A film without a GPU, in frames per second (single runs, except
+    three each at 1 Mbit/s):
+
+    | | Before | Now |
+    |---|---|---|
+    | App, 1 Mbit/s | 30 to 32 | 42 to 43 |
+    | App, 100 Mbit/s | 19 to 27 | 58 |
+    | App, 250 ms | 23 to 44 | 60 |
+    | App, 1% loss, 150 ms and uneven delay | 13 | 56 |
+    | Chrome, 10 Mbit/s | 22 to 25 | 56 |
+
+    With a GPU, a film in the app uses 9.7 Mbit/s with 40 ms and 20 Mbit/s, after 5.4. The comparison in the documentation has the numbers
+    from before this.
   - [x] "Video bitrate" and "Highest video bitrate" are settings in the app and on the page, and `highest-bitrate` in `/etc/fae/video.toml` is
     the most for everyone. Someone who wants less than the others gets a video of their own, as with the speed limit. With 5 Mbit/s chosen in
     the app, a film took 3.9 to 4.0. Not tried in a real session: the setting on the page, and the administrator's limit. People don't see in the
