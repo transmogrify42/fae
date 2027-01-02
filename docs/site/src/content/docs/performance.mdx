@@ -15,8 +15,7 @@ import Bars from "../../components/Bars.astro";
 | 4K film smoothness | 46 fps | 45 fps | **60 fps** | 3 fps | 2 fps |
 
 All of them ran the same Ubuntu desktop with the same programs on an NVIDIA GeForce RTX 3060, at 1920 × 1080 unless a table says 4K. Fae appears twice, because its own app
-and the browser show the virtual desktop in different ways. Selkies and KasmVNC were used in Chrome, and TigerVNC with its own viewer. Results without a graphics card will
-follow.
+and the browser show the virtual desktop in different ways. Selkies and KasmVNC were used in Chrome, and TigerVNC with its own viewer. The last section before the details is about servers without a graphics card.
 
 ## Typing
 
@@ -228,12 +227,51 @@ through. In the second, the bandwidth falls in steps from 50 Mbit/s to 500 kbit/
 | Scrolling, interruptions | 6.5 s | 7.3 s | **5.0 s** | 16.5 s | 48.2 s |
 | Scrolling, falling bandwidth | 8.5 s | 11.2 s | **4.9 s** | 29.5 s | 50.2 s |
 
+## Without a graphics card
+
+Many servers have no graphics card, so the processor draws the desktop and encodes the video as well. These are the same tests at 1920 × 1080, on the same computer with its
+graphics card hidden.
+
+| | Fae app | Fae in Chrome | Selkies | KasmVNC | TigerVNC |
+| --- | --- | --- | --- | --- | --- |
+| Typing delay | **16 ms** | 20 ms | 23 ms | 62 ms | 20 ms |
+| Film smoothness | 59 fps | 59 fps | **60 fps** | 50 fps | 38 fps |
+| Data a film uses | **7 Mbit/s** | **7 Mbit/s** | 12 Mbit/s | 74 Mbit/s | 155 Mbit/s |
+| Scrolling a web page | 59 fps | 59 fps | **60 fps** | 48 fps | 55 fps |
+| Server processor for a film | 97% | 99% | 94% | 334% | **93%** |
+
+On slow connections with a round trip of 40 ms, which is subtracted again:
+
+**Typing delay**
+
+| Connection | Fae app | Fae in Chrome | Selkies | KasmVNC | TigerVNC |
+| --- | --- | --- | --- | --- | --- |
+| 500 kbit/s | 76 ms | 79 ms | 79 ms | 89 ms | **33 ms** |
+| 1 Mbit/s | 46 ms | 49 ms | 85 ms | 77 ms | **26 ms** |
+| 2 Mbit/s | 30 ms | 33 ms | 75 ms | 69 ms | **23 ms** |
+| 5 Mbit/s | 19 ms | 22 ms | 76 ms | 63 ms | **18 ms** |
+| 10 Mbit/s | **16 ms** | 20 ms | 76 ms | 62 ms | 17 ms |
+| 100 Mbit/s | **13 ms** | 17 ms | 75 ms | 61 ms | 17 ms |
+
+**Scrolling a web page**
+
+| Connection | Fae app | Fae in Chrome | Selkies | KasmVNC | TigerVNC |
+| --- | --- | --- | --- | --- | --- |
+| 500 kbit/s | 1 fps | 0 fps | **2 fps** | 0 fps | 1 fps |
+| 1 Mbit/s | 1 fps | **10 fps** | 2 fps | 0 fps | 1 fps |
+| 2 Mbit/s | 29 fps | **31 fps** | 7 fps | 1 fps | 1 fps |
+| 5 Mbit/s | **60 fps** | 59 fps | 56 fps | 2 fps | 2 fps |
+| 10 Mbit/s | **60 fps** | 59 fps | **60 fps** | 5 fps | 4 fps |
+| 100 Mbit/s | **60 fps** | 59 fps | **60 fps** | 49 fps | 18 fps |
+
+Films on slow connections, 4K and 120 frames per second are missing here, because they haven't been measured for every product yet.
+
 ## How it was measured
 
 Client and server were the same computer, with an AMD Ryzen 9 3900X and an NVIDIA GeForce RTX 3060. Each product ran in a fresh container with Ubuntu 24.04 and GNOME 46, and the
 slow and unstable connections were simulated there, in the direction to the client. For processor use, 100% is one core in full use.
 
-Typing, the film and scrolling at 1080p without a slow connection were measured in 8 sessions for each product, and the tables show the median. Everything else was measured in
+With the graphics card, typing, the film and scrolling at 1080p without a slow connection were measured in 8 sessions for each product, and the tables show the median. Everything else was measured in
 one session, so small differences there can be chance. The film in 4K was drawn by the graphics card, and the others by the processor.
 
 Fae and TigerVNC kept their normal settings. KasmVNC was set to send video encoded by the graphics card instead of single images, in a higher quality than normal. Selkies was
