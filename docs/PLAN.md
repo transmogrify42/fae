@@ -2865,20 +2865,20 @@ Results so far:
     - [ ] Loading a 4K picture takes 5.6 ms more before that. With a second buffer, that could happen while the last one is encoded.
     - [ ] Scrolling at 4K has 43 frames per second in Chrome, and the 15 Mbit/s are the limit.
   - [x] Scrolling on slow connections is smoother. Fae left out pictures to save data, but the page has moved twice as far in the next one,
-    which then takes twice as much. That looked like a reason to leave out even more. Now the time since the last picture counts. Fae also
+    which then takes twice as much. That looked like a reason to leave out even more. Now it only leaves out what doesn't fit even at the worst quality. Fae also
     forgot what a slow connection carries: it took its own queue for a longer way, and calculated the way with the speed from before the
     connection got slow. If a queue doesn't get shorter after a cut, much less is sent for a moment, which shows whose it is. With a GPU,
     a page in Chrome, in frames per second (one to three runs of each):
 
     | | Before | Now | Selkies |
     |---|---|---|---|
-    | 1 Mbit/s | 8 to 9 | 7 to 11 | 10 |
-    | 2 Mbit/s | 18 | 21 to 26 | 34 |
-    | 5 Mbit/s | 33 | 45 to 47 | 60 |
+    | 1 Mbit/s | 8 to 9 | 9 to 10 | 10 |
+    | 2 Mbit/s | 18 | 35 to 37 | 34 |
+    | 5 Mbit/s | 33 | 57 to 60 | 60 |
 
-    The good connection, 250 ms, lost packets and uneven ones are as before, and so is a film at 1 to 5 Mbit/s.
-    - [ ] At 2 Mbit/s, each picture of a scrolled page takes about 7.5 kB even at the worst quality, and with Selkies about 6.5 kB.
-    - [ ] Once in three runs at 1 Mbit/s, the page stood still for 1.2 s.
+    At 5 Mbit/s, the text can be read while it moves, and at 2 it is as smeared as with Selkies. A film has 57 to 59 frames per second at
+    1 and 2 Mbit/s instead of 51 to 53, with the same quality. The good connection is as before.
+    - [ ] At 1 and 2 Mbit/s, the page still stands still now and then, for about half a second in ten.
   - [x] "Video bitrate" and "Highest video bitrate" are settings in the app and on the page, and `highest-bitrate` in `/etc/fae/video.toml` is
     the most for everyone. Someone who wants less than the others gets a video of their own, as with the speed limit. With 5 Mbit/s chosen in
     the app, a film took 3.9 to 4.0. Not tried in a real session: the setting on the page, and the administrator's limit. People don't see in the

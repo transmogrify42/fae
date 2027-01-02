@@ -133,6 +133,9 @@ const FAR_LESS: f64 = 0.6;
 const LESS: f64 = 0.85;
 /// The same if that hasn't helped. After this, it is clear whether the queue is its own or the way got longer.
 const MUCH_LESS: f64 = 0.5;
+/// If pictures need less than this part of the time that the limit gives them, it may carry more now. The first ones
+/// still had to wait for what was sent before, so they don't need far less.
+const QUICKER: f64 = 0.75;
 /// How often it gets more, in seconds, and how much more: as long as nothing shows a limit, and close to it.
 const STEP: f64 = 0.25;
 const MORE: f64 = 1.3;
@@ -499,7 +502,8 @@ impl Rate {
         // If several in a row need less time of their own than they did, it carries more now. Until that is clear, how
         // long the way itself is can't be calculated from them.
         let itself = way - self.way.get(self.fastest);
-        let is_faster = self.limit.is_some() && own > 0.004 && itself > 0.0 && itself < own / 2.0;
+        let is_faster =
+            self.limit.is_some() && own > 0.004 && itself > 0.0 && itself < own * QUICKER;
         self.faster = if is_faster { self.faster + 1 } else { 0 };
         if self.faster == SEVERAL {
             let speed = sent.bytes / 125.0 / itself.max(0.001);
@@ -722,7 +726,7 @@ impl Rate {
     }
 }
 
-/// Pictures coarser than this, from 0 to 51, get fewer instead, and both lose the same share.
+/// How coarse a picture counts as, from 0 to 51, if nobody knows, and how coarse one can be.
 const COARSE: f64 = 40.0;
 const COARSEST: f64 = 51.0;
 /// What the encoder's settings are made for.
@@ -772,11 +776,11 @@ impl Share {
         time
     }
 
-    /// How many pictures per second look best with so many bytes for each of the usual ones.
+    /// How many pictures per second fit with so many bytes for each of the usual ones. Leaving some out doesn't make
+    /// the others better: more has moved until the next one, which takes more. So that is only for what doesn't fit
+    /// even at the worst quality.
     fn pictures_per_second(&self, share: f64) -> f64 {
-        let wanted = self.least * 2_f64.powf((COARSEST - COARSE) / 6.0);
-        // What is missing is taken from both, but no picture can have less than the least.
-        USUAL / (wanted / share).max(1.0).sqrt().max(self.least / share)
+        USUAL / (self.least / share).max(1.0)
     }
 
     /// How many bytes the next picture may have. None if there should be none now. The first one after a while
