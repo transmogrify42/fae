@@ -74,7 +74,7 @@ impl Problem {
 
 /// Hands frames to the thread that encodes them.
 pub struct Encoding {
-    /// Buffers that are free. While the encoder works on the only one, there is none.
+    /// Buffers that are free. While the encoder needs the only one, there is none.
     free: Receiver<Frame>,
     /// The buffer that is being filled. It stays here if that fails.
     buffer: Option<Frame>,
@@ -297,23 +297,35 @@ impl Work {
                             self.viewers.encodes_on_gpu(is_on_gpu);
                         }
                     }
-                    if let Some(encoder) = &mut self.encoder {
-                        let loaded = self
-                            .loading
-                            .measure(|| encoder.load(&mut frame.pixels, Instant::now()));
-                        match loaded {
-                            Ok(()) => {
-                                self.is_read = false;
-                                self.show();
-                            }
-                            Err(reason) => self.give_up(&reason),
+                    let loaded = self.encoder.as_mut().map(|encoder| {
+                        (self.loading).measure(|| encoder.load(&mut frame.pixels, Instant::now()))
+                    });
+                    // The encoder has its own copy now, so the next picture can be drawn while it works. On the CPU that
+                    // can take long, and a picture that waits gets old.
+                    let mut frame = Some(frame);
+                    if let Some(free) =
+                        frame.take_if(|frame| matches!(frame.pixels, Pixels::OnGpu(_)))
+                    {
+                        if give_back.send(free).is_err() {
+                            return;
                         }
+                        self.viewers.wake();
+                    }
+                    match loaded {
+                        Some(Ok(())) => {
+                            self.is_read = false;
+                            self.show();
+                        }
+                        Some(Err(reason)) => self.give_up(&reason),
+                        None => {}
                     }
                     wait = STILL;
-                    if give_back.send(frame).is_err() {
-                        return;
+                    if let Some(frame) = frame {
+                        if give_back.send(frame).is_err() {
+                            return;
+                        }
+                        self.viewers.wake();
                     }
-                    self.viewers.wake();
                 }
                 Err(RecvTimeoutError::Timeout) if self.is_finished => {
                     wait = APART;

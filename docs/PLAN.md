@@ -2862,8 +2862,14 @@ Results so far:
     quality and size for a film, and the same or a bit better for text that scrolls. With a GPU, a 4K film has 56 frames per second in the app
     instead of 46, and 58 in Chrome instead of 45. Nine out of ten keys take 25.8 ms at 4K instead of 27.9, and 9.8 to 10.0 at 1080p instead
     of 10.6. P2 takes only 6.6 ms at 4K, but makes scrolled text larger, which then had 43 to 56 frames per second instead of 58.
-    - [ ] Loading a 4K picture takes 5.6 ms more before that. With a second buffer, that could happen while the last one is encoded.
-    - [ ] Scrolling at 4K has 43 frames per second in Chrome, and the 15 Mbit/s are the limit.
+    - [x] Loading a 4K picture takes 5.6 ms more before that. On a GPU, the next one is now drawn while the last one is encoded, since the
+      encoder has its own copy. A 4K film has 59.9 frames per second in the app instead of 52.9, and 58.2 in Chrome. Nine out of ten keys
+      still take 25.7 ms at 4K and 10.3 at 1080p. On the CPU it stays as it was, because a picture that waits there gets old. Not tested
+      on AMD and Intel GPUs.
+    - [x] The probe counted too many frames at 4K, for every product: just before a new picture, the test screen can show the one before the
+      last again for 2 to 5 ms. It doesn't count those any more. The numbers for 4K films above this line and in the documentation are up
+      to 6 frames per second too high because of that. Whether a real monitor shows it too is unknown.
+    - [x] Scrolling at 4K has 52 to 60 frames per second in Chrome instead of 43, and 60 in the app.
   - [x] Scrolling on slow connections is smoother. Fae left out pictures to save data, but the page has moved twice as far in the next one,
     which then takes twice as much. That looked like a reason to leave out even more. Now it only leaves out what doesn't fit even at the worst quality. Fae also
     forgot what a slow connection carries: it took its own queue for a longer way, and calculated the way with the speed from before the

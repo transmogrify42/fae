@@ -48,10 +48,12 @@ static void act(const char*what,int i,int down){
  else XTestFakeKeyEvent(d,XKeysymToKeycode(d,XK_a),down,0);
  XFlush(d);}
 int main(int c,char**v){if(getenv("SCALE"))BLOCK*=atoi(getenv("SCALE"));d=XOpenDisplay(0);if(!d||c<3)return 1;double much=atof(v[2]);static double t[100000];int n=0;
- if(!strcmp(v[1],"video")){area(0,0,BITS*BLOCK,BLOCK);int last=-1,back=0,samples=0;double s=now();
+ if(!strcmp(v[1],"video")){area(0,0,BITS*BLOCK,BLOCK);int last=-1,shown=-1,back=0,samples=0;double s=now();
   while(now()-s<much){look();samples++;int code=0;for(int i=0;i<BITS;i++)if(light(i*BLOCK+BLOCK/2,BLOCK/2)>128)code|=1<<i;
    int g=code;for(int m=g>>1;m;m>>=1)g^=m;
-   if(g!=last){if(last>=0&&((g-last)&4095)>2048)back++;last=g;t[n++]=now();}usleep(1500);}
+   // Just before a new picture, a screen can show the one before the last again for a few milliseconds. That is no new one. If it is
+   // far back, the film has started again.
+   if(g!=shown){int late=last>=0?(last-g)&4095:0;if(late>0&&late<10)back++;else if(g!=last){last=g;t[n++]=now();}shown=g;}usleep(1500);}
   double gap=0;int h=0;for(int i=1;i<n;i++){double g=t[i]-t[i-1];h+=g>.025;if(g>gap)gap=g;}
   printf("fps %.1f hitches_per_s %.1f gap_ms %.0f back %d looks %.0f ",n/much,h/much,gap*1000,back,samples/much);freezes(t,n,s,much);
  }else if(!strcmp(v[1],"pictures")){area(0,0,1920,1080);
