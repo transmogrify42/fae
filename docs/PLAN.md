@@ -2858,6 +2858,12 @@ Results so far:
 
     With a GPU, a film in the app uses 9.7 Mbit/s with 40 ms and 20 Mbit/s, after 5.4. The comparison in the documentation has the numbers
     from before this.
+  - [x] NVENC uses its preset P3 and not P4. A 4K picture takes 9.0 ms instead of 10.9, and one in 1080p 2.4 instead of 2.9, with the same
+    quality and size for a film, and the same or a bit better for text that scrolls. With a GPU, a 4K film has 56 frames per second in the app
+    instead of 46, and 58 in Chrome instead of 45. Nine out of ten keys take 25.8 ms at 4K instead of 27.9, and 9.8 to 10.0 at 1080p instead
+    of 10.6. P2 takes only 6.6 ms at 4K, but makes scrolled text larger, which then had 43 to 56 frames per second instead of 58.
+    - [ ] Loading a 4K picture takes 5.6 ms more before that. With a second buffer, that could happen while the last one is encoded.
+    - [ ] Scrolling at 4K has 43 frames per second in Chrome, and the 15 Mbit/s are the limit.
   - [x] "Video bitrate" and "Highest video bitrate" are settings in the app and on the page, and `highest-bitrate` in `/etc/fae/video.toml` is
     the most for everyone. Someone who wants less than the others gets a video of their own, as with the speed limit. With 5 Mbit/s chosen in
     the app, a film took 3.9 to 4.0. Not tried in a real session: the setting on the page, and the administrator's limit. People don't see in the

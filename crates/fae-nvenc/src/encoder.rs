@@ -362,7 +362,8 @@ unsafe fn read(
     Ok(lock.frameAvgQP.min(WORST.into()) as u8)
 }
 
-/// The driver's own settings for encoding fast without delay.
+/// The driver's own settings for encoding fast without delay. P4 takes 20% longer than P3 and makes nothing better. P2
+/// is faster still, but makes text that scrolls larger.
 fn preset(session: &Session) -> Result<Box<NV_ENC_CONFIG>, String> {
     let mut preset = Box::new(NV_ENC_PRESET_CONFIG {
         version: sys::PRESET_CONFIG_VER,
@@ -378,7 +379,7 @@ fn preset(session: &Session) -> Result<Box<NV_ENC_CONFIG>, String> {
             session,
             nvEncGetEncodePresetConfigEx(
                 sys::CODEC_H264,
-                sys::PRESET_P4,
+                sys::PRESET_P3,
                 NV_ENC_TUNING_INFO_ULTRA_LOW_LATENCY,
                 &mut *preset
             ),
@@ -453,7 +454,7 @@ fn initial(settings: Settings, config: &mut NV_ENC_CONFIG) -> NV_ENC_INITIALIZE_
         maxMEHintCountsPerBlock: each,
         version: sys::INITIALIZE_PARAMS_VER,
         encodeGUID: sys::CODEC_H264,
-        presetGUID: sys::PRESET_P4,
+        presetGUID: sys::PRESET_P3,
         tuningInfo: NV_ENC_TUNING_INFO_ULTRA_LOW_LATENCY,
         encodeWidth: width,
         encodeHeight: height,
